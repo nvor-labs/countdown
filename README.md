@@ -128,12 +128,12 @@ dev/snapshots.sh update    # redraw the goldens
 ```
 
 A mismatch writes `tests/images/_failures/<name>.actual.png` and `<name>.diff.png`. Review the changed PNGs (GitHub's
-"Files changed" shows image diffs) and commit them with the code. On a PR whose `snapshots` job failed, the PR's owner
-can instead look at the images in its `snapshot-failures` artifact and then comment `/accept-screenshots`, which commits
-the redrawn goldens without another CI run; pull the branch afterwards. To add a scenario, add a function that builds
-its panels and calls `snapshot.assert_matches("some_name", image)`, then run `update` once. Renovate keeps the base
-image's digest current; if a bump changes the pixels, its PR fails the `snapshots` job, so run `update` on that branch.
-The font is bumped by hand: its commit and hash are `ARG`s in the Dockerfile, and the goldens are redrawn with it.
+"Files changed" shows image diffs) and commit them with the code. On a PR whose `snapshots` job failed, commenting
+`/accept-screenshots`, after looking at the images in its `snapshot-failures` artifact, commits the redrawn goldens
+without another CI run. Pull the branch afterwards. To add a scenario, add a function that builds its panels and calls
+`snapshot.assert_matches("some_name", image)`, then run `update` once. Renovate keeps the base image's digest current;
+if a bump changes the pixels, its PR fails the `snapshots` job, so run `update` on that branch. The font is bumped by
+hand: its commit and hash are `ARG`s in the Dockerfile, and the goldens are redrawn with it.
 
 ## Logs and metrics
 
