@@ -1305,3 +1305,7 @@ def test_pairing_code_screen_is_drawn_bigger_on_an_hd_screen(size):
     assert right < size[0]
     assert bottom < size[1]
     assert right - left > size[0] * 0.6 or bottom - top > size[1] * 0.6
+
+
+def test_throwaway_failure(snapshot):
+    assert snapshot is None
