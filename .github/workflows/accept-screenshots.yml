@@ -1,0 +1,26 @@
+name: Accept screenshots
+
+# Commenting /accept-screenshots on a pull request commits the goldens its failed snapshots job (tests.yml) redrew,
+# without running CI again. The logic is shared: see nvorkinn/.github/.github/workflows/accept-screenshots.yml.
+on:
+  issue_comment:
+    types: [ created ]
+
+permissions: {}
+
+jobs:
+  accept-screenshots:
+    if: >-
+      github.event.issue.pull_request && startsWith(github.event.comment.body, '/accept-screenshots') &&
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
+    permissions:
+      actions: read
+      checks: write
+      contents: write
+      pull-requests: write
+    uses: nvorkinn/.github/.github/workflows/accept-screenshots.yml@a4b85e1918aefbe37f9a2278898dc251759728aa
+    with:
+      workflow: tests.yml
+      job: snapshots
+      paths: ^tests/images/[^/]+\.png$
+      approve: true
