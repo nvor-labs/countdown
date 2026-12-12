@@ -980,7 +980,7 @@ def _release(name, state, minutes, jobs, *, finished=None):
 
 
 # countdown-server's Release four minutes in: the images building, deploy-authentik waiting for approval.
-AUTH_BROKER_RELEASE = _release(
+COUNTDOWN_SERVER_RELEASE = _release(
     "countdown-server v1.27.0",
     "running",
     4,
@@ -1013,12 +1013,12 @@ COUNTDOWN_FAILED = _release(
     ],
     finished=RELEASE_NOW,
 )
-AUTH_BROKER_RELEASED = AUTH_BROKER_RELEASE.model_copy(
+COUNTDOWN_SERVER_RELEASED = COUNTDOWN_SERVER_RELEASE.model_copy(
     update={
         "state": "done",
         "started": RELEASE_NOW - dt.timedelta(minutes=12),
         "finished": RELEASE_NOW - dt.timedelta(minutes=3),
-        "jobs": [job.model_copy(update={"state": "done", "done": job.total}) for job in AUTH_BROKER_RELEASE.jobs],
+        "jobs": [job.model_copy(update={"state": "done", "done": job.total}) for job in COUNTDOWN_SERVER_RELEASE.jobs],
     }
 )
 # More jobs side by side than fit in a column: the last box says how many more.
@@ -1039,7 +1039,7 @@ def _with_releases(*releases):
 
 
 def _release_panels(style):
-    panel = DeveloperPanel(_with_releases(AUTH_BROKER_RELEASE), style, now=RELEASE_NOW)
+    panel = DeveloperPanel(_with_releases(COUNTDOWN_SERVER_RELEASE), style, now=RELEASE_NOW)
     notices = NoticeBoardPanel(
         [
             Notice("GitHub", Severity.REMINDER, "countdown-server v1.27.0: deploy-authentik waiting for your approval"),
@@ -1074,9 +1074,9 @@ def test_a_release_above_spotify(snapshot):
 def test_a_release_in_the_strip_above_spotify(snapshot, style):
     """At the landscape and portrait widths: the jobs in a row without the lines, then too many for the row."""
     summaries = [
-        _with_releases(COUNTDOWN_RELEASE, AUTH_BROKER_RELEASE),
+        _with_releases(COUNTDOWN_RELEASE, COUNTDOWN_SERVER_RELEASE),
         _with_releases(COUNTDOWN_FAILED),
-        _with_releases(AUTH_BROKER_RELEASED),
+        _with_releases(COUNTDOWN_SERVER_RELEASED),
         _with_releases(CROWDED_RELEASE),
     ]
     img = Image.new("RGBA", (536 + 20 + 470, len(summaries) * 62 - 10), "white")
@@ -1092,9 +1092,9 @@ def test_a_release_in_the_strip_above_spotify(snapshot, style):
 def test_a_release_as_it_goes(snapshot, style):
     """At the landscape and portrait widths: a long chain wrapped (with a second release), failed, released, crowded."""
     summaries = [
-        _with_releases(COUNTDOWN_RELEASE, AUTH_BROKER_RELEASE),
+        _with_releases(COUNTDOWN_RELEASE, COUNTDOWN_SERVER_RELEASE),
         _with_releases(COUNTDOWN_FAILED),
-        _with_releases(AUTH_BROKER_RELEASED),
+        _with_releases(COUNTDOWN_SERVER_RELEASED),
         _with_releases(CROWDED_RELEASE),
     ]
     img = Image.new("RGBA", (536 + 20 + 470, len(summaries) * 130 - 10), "white")

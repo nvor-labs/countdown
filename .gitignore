@@ -164,7 +164,6 @@ weather_cache.pkl
 renderer/src/countdown_renderer/fonts/MaterialSymbols*.ttf
 
 # A device's identity and key, left in a development checkout.
-.auth_broker_device
 dev/*/.config/
 
 # Spyder project settings

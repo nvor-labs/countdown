@@ -101,7 +101,7 @@ def test_the_enqueue_script_and_its_keys_are_the_store_contracts():
     assert QUEUE["queued_ttl_ms"] == render_queue.QUEUED_TTL_MS
 
 
-def test_the_screens_auth_broker_writes_are_the_ones_the_pool_reads(client):
+def test_the_screens_countdown_server_writes_are_the_ones_the_pool_reads(client):
     assert SCREENS["key"] == keys.RENDER_SCREENS
     client.hset(SCREENS["key"], mapping=SCREENS["screens"])
 
