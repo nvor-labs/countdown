@@ -143,7 +143,9 @@ class Snapshot:
 
         if self.update:
             SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
-            actual.save(golden_path)
+            # Equal pixels can be different PNG bytes on arm64 and amd64.
+            if not (golden_path.exists() and images_equal(Image.open(golden_path).convert("RGB"), actual)):
+                actual.save(golden_path)
             failure_actual.unlink(missing_ok=True)
             failure_diff.unlink(missing_ok=True)
             return
