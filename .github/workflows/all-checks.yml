@@ -8,7 +8,7 @@ name: All checks
 # GitHub Actions to create and approve pull requests" enabled in the repository's settings.
 on:
   workflow_run:
-    workflows: [ Create Global PR Status, Tests, CodeQL, Lint, GitHub Advanced Security, Bikes provider ]
+    workflows: [ Create Global PR Status, Tests, CodeQL, Lint, GitHub Advanced Security, Bikes provider, Accept screenshots ]
     types: [ completed ]
 
 permissions:

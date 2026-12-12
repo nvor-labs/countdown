@@ -1,24 +1,22 @@
 name: Accept screenshots
 
-# Commenting /accept-screenshots on a pull request commits the goldens its failed snapshots job (tests.yml) redrew,
+# The accept-screenshots label on a pull request commits the goldens its failed snapshots job (tests.yml) redrew,
 # without running CI again. The logic is shared: see nvorkinn/.github/.github/workflows/accept-screenshots.yml.
 on:
-  issue_comment:
-    types: [ created ]
+  pull_request:
+    types: [ labeled ]
 
 permissions: {}
 
 jobs:
   accept-screenshots:
-    if: >-
-      github.event.issue.pull_request && startsWith(github.event.comment.body, '/accept-screenshots') &&
-      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)
+    if: github.event.label.name == 'accept-screenshots'
     permissions:
       actions: read
       checks: write
       contents: write
       pull-requests: write
-    uses: nvorkinn/.github/.github/workflows/accept-screenshots.yml@a4b85e1918aefbe37f9a2278898dc251759728aa
+    uses: nvorkinn/.github/.github/workflows/accept-screenshots.yml@c1c689a42193656b97faa6d16667115285f6028d
     with:
       workflow: tests.yml
       job: snapshots

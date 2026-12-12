@@ -167,7 +167,7 @@ jobs:
           path: tests/images/_failures/
           if-no-files-found: ignore
 
-      # For /accept-screenshots (accept-screenshots.yml). After the upload above, as update mode deletes _failures.
+      # For the accept-screenshots label (accept-screenshots.yml). After the upload above, as update mode deletes _failures.
       - name: Redraw the goldens
         id: redraw
         if: failure() && github.event_name == 'pull_request' && steps.compare.outcome == 'failure'
