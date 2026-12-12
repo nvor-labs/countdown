@@ -16,7 +16,7 @@ jobs:
       checks: write
       contents: write
       pull-requests: write
-    uses: nvorkinn/.github/.github/workflows/accept-screenshots.yml@c1c689a42193656b97faa6d16667115285f6028d
+    uses: nvorkinn/.github/.github/workflows/accept-screenshots.yml@d0eb13d8ad90732a34168bfef485acbbd0d0edca
     with:
       workflow: tests.yml
       job: snapshots
