@@ -7,7 +7,7 @@
   //
   // This file adds only what is Countdown's own: cloning the api/ submodule, the pre-commit manager, the Redis image
   // in tests.yml, keeping api/'s own dependencies out of Renovate's hands, and tidying the Go module providers/bikes.
-  extends: ["github>nvorkinn/.github#v1.10.0"],
+  extends: ["github>nvorkinn/.github#v1.11.0"],
   // api/ is a workspace member, so `uv lock` (which refreshes uv.lock with each update) fails without it checked out.
   cloneSubmodules: true,
   // .pre-commit-config.yaml's hook revs, which Renovate skips by default. Ruff and ty are local hooks that run the

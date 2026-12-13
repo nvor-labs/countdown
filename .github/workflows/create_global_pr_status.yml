@@ -11,4 +11,4 @@ permissions:
 
 jobs:
   create-global-pr-status:
-    uses: nvorkinn/.github/.github/workflows/create-global-pr-status.yml@46cf1cd22f1caa32775746efc56c59954aafa503 # v1.10.0
+    uses: nvorkinn/.github/.github/workflows/create-global-pr-status.yml@5bcafd0950195b6efadc44f2aea08e23d27defa6 # v1.11.0
