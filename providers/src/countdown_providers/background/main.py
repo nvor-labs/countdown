@@ -17,13 +17,16 @@ forecast stored (its provider is down, or new), or none of its own yet under `v1
 picture takes about a minute, so a place is a batch of its own (batch_size 1): each is written as it's made, and a
 stop is noticed between places. A cycle with several places due takes a few minutes; the next one simply starts late.
 
-Nothing logged names a place: a weather key is a town, or typed text that can be a postcode.
+A place is always a town or city picked from GeoNames, so its name and weather key, and the prompt, are logged with
+each picture: what was asked, whether it was new or a relight, and which model made it in how long, or why it's the
+curated one. The notice boards' postcodes never are.
 """
 
 import asyncio
 import hashlib
 import json
 import logging
+import time
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ValidationError
@@ -131,7 +134,15 @@ class BackgroundProvider:
         )
         prompt = logic.prompt(place, phase, context)
         source = logic.reference(images_so_far, phase)
-        picture, fallback = await self._make(phase, prompt, source)
+        reference = await self.pictures.get(keys.background_image(source["digest"])) if source else None
+        made = f"{place.name} ({weather_key}), {day.local_date.isoformat()}'s {phase} background"
+        if isinstance(reference, bytes) and source:
+            prompt = logic.RELIGHT + prompt
+            logger.info("Making %s as a relight of its %s picture; the prompt:\n%s", made, source["phase"], prompt)
+        else:
+            reference = None
+            logger.info("Making %s as a new picture; the prompt:\n%s", made, prompt)
+        picture, fallback = await self._make(phase, made, prompt, reference)
         digest = hashlib.sha256(picture).hexdigest()
         image = {
             "phase": phase,
@@ -142,7 +153,6 @@ class BackgroundProvider:
         }
         # The picture first: the runner writes the list that names it once this returns.
         await self.pictures.set(keys.background_image(digest), picture, ex=keys.BACKGROUND_IMAGE_TTL_S)
-        logger.info("Made a %s background%s", phase, " (a fallback)" if fallback else "")
         return StoredBackground.model_validate(
             {
                 "location": weather_key,
@@ -151,18 +161,27 @@ class BackgroundProvider:
             }
         )
 
-    async def _make(self, phase: BackgroundPhase, prompt: str, source: dict[str, Any] | None) -> tuple[bytes, bool]:
+    async def _make(
+        self, phase: BackgroundPhase, made: str, prompt: str, reference: bytes | None
+    ) -> tuple[bytes, bool]:
         """Return the picture and whether it's the fallback: the first model's that answers, else the curated one."""
-        reference = await self.pictures.get(keys.background_image(source["digest"])) if source else None
+        if not self.models:
+            logger.info("%s is the curated picture: no models configured (no OPENAI_API_KEY)", made)
+            return logic.fallback(phase), True
+        errors = []
         for model in self.models:
+            started = time.monotonic()
             try:
-                if isinstance(reference, bytes):
-                    # In a worker thread: the model's client is synchronous (requests), and takes about a minute.
-                    return await asyncio.to_thread(model.make, logic.RELIGHT + prompt, reference), False
-                return await asyncio.to_thread(model.make, prompt), False
+                # In a worker thread: the model's client is synchronous (requests), and takes about a minute.
+                picture = await asyncio.to_thread(model.make, prompt, reference)
             except ImageModelError as error:
                 # Its text is the model's status and error code alone (countdown_shared.openai.http.error_code).
-                logger.warning("%s made no %s background: %s", model.name, phase, error)
+                logger.warning("%s made no picture for %s: %s", model.name, made, error)
+                errors.append(f"{model.name}: {error}")
+                continue
+            logger.info("%s made %s in %.1f s", model.name, made, time.monotonic() - started)
+            return picture, False
+        logger.info("%s is the curated picture: every model failed (%s)", made, "; ".join(errors))
         return logic.fallback(phase), True
 
     async def _bank_holiday(self, place: Place, day: date) -> str | None:
@@ -194,7 +213,7 @@ def _read[M: BaseModel](value: str | bytes | None, model: type[M]) -> M | None:
     try:
         return model.model_validate_json(value)
     except ValidationError as error:
-        # Not its key, which names the place, nor the error's text, which quotes the value.
+        # Not the error's text, which quotes the value (a place's postcodes, say).
         logger.warning("A stored value isn't the contract's %s (%d errors)", model.__name__, error.error_count())
         return None
 

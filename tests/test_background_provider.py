@@ -8,6 +8,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
 from datetime import UTC, datetime, timedelta
 
 import fakeredis
@@ -338,8 +339,43 @@ def test_a_place_outside_britain_reads_no_british_warnings(store, country):
     assert "warning of ice" not in model.calls[0][0]
 
 
-def test_nothing_logged_names_the_place(store, caplog):
-    """Not its weather key, its name or its postcode: made, relit, failed and fallen back alike."""
+def test_each_picture_logs_its_place_date_prompt_and_model(store, caplog):
+    model = Model()
+    run = Run(store, [model], DAWN)
+    with caplog.at_level(logging.INFO):
+        run.cycle()
+        run.now = NOON
+        run.cycle()
+
+    made = f"London, England, United Kingdom ({KEY}), 2026-01-15's"
+    dawn_prompt, _ = model.calls[0]
+    day_prompt, _ = model.calls[1]
+    assert f"Making {made} dawn background as a new picture; the prompt:\n{dawn_prompt}" in caplog.text
+    assert f"Making {made} day background as a relight of its dawn picture; the prompt:\n{day_prompt}" in caplog.text
+    assert re.search(rf"gpt-image-2 made {re.escape(made)} dawn background in \d+\.\d s", caplog.text)
+    assert re.search(rf"gpt-image-2 made {re.escape(made)} day background in \d+\.\d s", caplog.text)
+
+
+def test_a_fallback_logs_each_models_error(store, caplog):
+    with caplog.at_level(logging.INFO):
+        Run(store, [Model("first", fails=True), Model("second", fails=True)], DAWN).cycle()
+
+    made = f"London, England, United Kingdom ({KEY}), 2026-01-15's dawn background"
+    assert f"first made no picture for {made}: OpenAI answered 500: server_error" in caplog.text
+    assert (
+        f"{made} is the curated picture: every model failed "
+        "(first: OpenAI answered 500: server_error; second: OpenAI answered 500: server_error)"
+    ) in caplog.text
+
+
+def test_without_models_the_fallback_says_why(store, caplog):
+    with caplog.at_level(logging.INFO):
+        Run(store, [], DAWN).cycle()
+
+    assert "dawn background is the curated picture: no models configured (no OPENAI_API_KEY)" in caplog.text
+
+
+def test_nothing_logged_names_the_notice_boards_postcodes(store, caplog):
     model = Model()
     run = Run(store, [model], DAWN)
     with caplog.at_level(logging.DEBUG):
@@ -348,12 +384,8 @@ def test_nothing_logged_names_the_place(store, caplog):
         run.now = NOON
         run.cycle()
 
-    assert "Made a dawn background" in caplog.text
-    assert "gpt-image-2 made no day background: OpenAI answered 500: server_error" in caplog.text
-    assert "Made a day background (a fallback)" in caplog.text
     for record in caplog.records:
-        for secret in (KEY, "london", "London", "SE17", "2643743"):
-            assert secret not in record.getMessage()
+        assert "SE17" not in record.getMessage()
 
 
 def test_it_outlives_many_intervals_and_writes_under_the_contracts_keys(store):
