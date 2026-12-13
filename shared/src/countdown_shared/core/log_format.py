@@ -4,8 +4,9 @@ The container's log driver stamps each line with its time, and the host's collec
 neither is here.
 A traceback stays inside its record (`exception`) instead of becoming a line of its own.
 
-The lines go to the central log store, so none may say where a screen is: no postcode, place, district or
-coordinates, nor a URL with one in it. A failed request's text quotes its URL, so it's logged by its reason
+The lines go to the central log store, so none may say where a screen is: no postcode, district or coordinates,
+nor a URL with one in it. The one place a line may name is a town or city picked from GeoNames (the background
+provider's). A failed request's text quotes its URL, so it's logged by its reason
 (error_reason) instead, and urllib3, whose retry warnings and request lines quote the URLs it asks, is kept quiet.
 """
 
