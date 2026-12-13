@@ -60,8 +60,8 @@ makes the notices when it draws, in the screen's language:
   marked `scheduled`, in its departures until TfL predicts it. Entur's departures with no real-time data are marked
   `scheduled` too.
 - **Weather.** The broker subscribes each screen's place as `<name>-<country>-<GeoNames id>` (the config's
-  `weather.key`), so screens sharing a place share one Open-Meteo forecast. A key without an id is typed text,
-  geocoded by name; a UK postcode or district slug (`sw1a-1aa`, `se17`) is placed by `locations` instead.
+  `weather.key`), so screens sharing a place share one Open-Meteo forecast, found by its id. A screen with no place
+  picked has no key, so no weather.
 - **TfL notices.** One process, three providers (`runner.serve_all`): line status (each stop's lines are looked up once
   a day, then every line is asked about in one request), station disruptions, and `/Road/all/Disruption` fetched once
   and cut to 3 km around each UK postcode. A line status's reason is TfL's prose, too long for a touchscreen's row:
@@ -108,7 +108,7 @@ makes the notices when it draws, in the screen's language:
   reader places a postcode only from the store, via `locations/reader.py`'s `LocationReader`. Each postcode is looked up
   once a day and a new one at once; one neither service knows is written as not found. A place that is new or has moved
   is announced on `v1:location:changed`, which wakes the providers that read it (`wakes_on`) so their notices follow
-  within seconds. A second runner in the same process places the postcodes that weather keys stand for.
+  within seconds.
 - **Bikes.** Go, in `providers/bikes` (its own module, built against the api submodule): bikes and docks near each
   subscribed position from public GBFS feeds, those of Citi Bike, Lime New York, LA Metro Bike Share and Oslo Bysykkel,
   and of Voi, Ryde and Bolt in Oslo through Entur's mobility API.

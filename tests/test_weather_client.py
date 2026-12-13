@@ -12,7 +12,6 @@ from countdown_renderer.weather.weather_client import (
     NoStoredForecastError,
     WeatherClient,
     WeatherSettings,
-    location_key,
 )
 from countdown_shared.store import keys, reader
 from countdown_shared.weather.models import Upcoming, Weather, WeatherPeriod
@@ -25,16 +24,16 @@ def _forecast_at(time: str) -> dict:
     return {**FORECAST_JSON, "current": {**FORECAST_JSON["current"], "time": time}}
 
 
-def weather_section(location: str = "London", key: str | None = None) -> WeatherSettings:
-    """Return the broker's weather section; with no key, as a broker that predates it sends it."""
+def weather_section(location: str = "London", key: str | None = LONDON) -> WeatherSettings:
+    """Return the broker's weather section; with no key when no place is picked."""
     return WeatherSettings(location=location, key=key)
 
 
-def make_client(location: str = "London", key: str | None = None) -> WeatherClient:
+def make_client(location: str = "London", key: str | None = LONDON) -> WeatherClient:
     return WeatherClient(TEST_DEVICE_ID, weather_section(location, key))
 
 
-def put_forecast(store, forecast: dict = FORECAST_JSON, location: str = "London") -> None:
+def put_forecast(store, forecast: dict = FORECAST_JSON, location: str = LONDON) -> None:
     """Store `forecast` (Open-Meteo's JSON, as is, so a broken one can be stored too) as the weather provider does."""
     stored = {"fetched_at": dt.datetime.now(dt.UTC).isoformat(), "location": location, "forecast": forecast}
     store.set(keys.weather(location), json.dumps(stored))
@@ -78,61 +77,20 @@ def test_update_reads_the_locations_forecast_from_the_store(store, reads):
         upcoming_weather_code=(Upcoming.TONIGHT, 61),
     )
     assert [hour.time.hour for hour in panel.weather.hours] == [13, 15, 17, 19, 21, 23]  # see test_weather_forecast
-    assert reads == [keys.weather("London")]
+    assert reads == [keys.weather(LONDON)]  # the picked place's key, never its name
 
 
-def test_update_reads_the_forecast_under_the_places_key(store, reads):
-    """The broker subscribes the picked place's key, so screens that typed "London" and "london" share a forecast."""
-    put_forecast(store, location=LONDON)
-
-    assert asyncio.run(make_client(key=LONDON).update()).weather.temperature == 14.2
-    assert reads == [keys.weather(LONDON)]
-
-
-def test_until_the_places_key_is_in_the_store_it_reads_the_one_under_the_location(store, reads):
-    """Just after the broker starts sending keys: nothing is under the key yet, and the location's forecast is live."""
-    put_forecast(store, location="London")
-
-    assert asyncio.run(make_client(key=LONDON).update()).weather.temperature == 14.2
-    assert reads == [keys.weather(LONDON), keys.weather("London")]
-
-
-def test_the_forecast_under_the_places_key_wins_over_the_one_under_the_location(store, reads):
-    put_forecast(store, location="London")
-    put_forecast(store, forecast_json(current={"temperature_2m": -3.0}), location=LONDON)
-
-    assert asyncio.run(make_client(key=LONDON).update()).weather.temperature == -3.0
-    assert reads == [keys.weather(LONDON)]
-
-
-def test_neither_in_the_store_raises_a_no_stored_data_error(reads):
+def test_none_in_the_store_raises_a_no_stored_data_error(reads):
     with pytest.raises(NoStoredForecastError, match=r"^No forecast in the store for the screen's place$"):
-        make_client(key=LONDON)._update()  # not naming the key: it's logged
-    assert reads == [keys.weather(LONDON), keys.weather("London")]
+        make_client()._update()  # not naming the key: it's logged
+    assert reads == [keys.weather(LONDON)]
 
 
-def test_neither_in_the_store_says_the_weather_is_not_available(reads):
-    panel = asyncio.run(make_client(key=LONDON).update())
+def test_none_in_the_store_says_the_weather_is_not_available(reads):
+    panel = asyncio.run(make_client().update())
 
     assert (panel.title, panel.message) == ("Weather", "Not available")
-    assert reads == [keys.weather(LONDON), keys.weather("London")]
-
-
-def test_a_key_that_is_the_location_is_read_once(reads):
-    assert asyncio.run(make_client(location="london", key="london").update()).message == "Not available"
-    assert reads == [keys.weather("london")]
-
-
-@pytest.mark.parametrize(
-    ("section", "expected"),
-    [
-        (weather_section("London", LONDON), LONDON),
-        (weather_section("London"), "London"),  # an older broker sends null: it subscribes the location
-        (weather_section(""), ""),
-    ],
-)
-def test_the_location_key_is_the_brokers_key_or_else_its_location(section, expected):
-    assert location_key(section) == expected
+    assert reads == [keys.weather(LONDON)]
 
 
 def test_without_a_store_it_cant_be_built_and_says_why(monkeypatch):
@@ -166,8 +124,8 @@ def test_forecast_can_lack_a_precipitation_probability(store):
 
 
 def test_no_location_configured_says_it_needs_configuring_without_reading_the_store(reads):
-    """The broker subscribes no location for it, so there's nothing in the store to read."""
-    assert asyncio.run(make_client(location="").update()).message == "Needs configuring"
+    """With no place picked the broker sends no key and subscribes nothing, so there's nothing in the store to read."""
+    assert asyncio.run(make_client(location="London", key=None).update()).message == "Needs configuring"
     assert reads == []
 
 
@@ -189,7 +147,7 @@ def test_each_minute_shows_the_next_tab_reading_the_forecast_afresh(store, reads
         WeatherPeriod.TONIGHT,
     ]
     assert len({id(panel) for panel in panels}) == len(panels)
-    assert reads == [keys.weather("London")] * 6  # once a poll: nothing of it is kept
+    assert reads == [keys.weather(LONDON)] * 6  # once a poll: nothing of it is kept
 
 
 def test_a_new_days_forecast_is_drawn_from_the_next_poll(store, rotation_clock):
@@ -212,7 +170,7 @@ def test_an_expired_forecast_is_not_available_rather_than_the_last_one(store, ro
     put_forecast(store)
     client = make_client()
     asyncio.run(client.update())
-    store.delete(keys.weather("London"))
+    store.delete(keys.weather(LONDON))
     rotation_clock.advance()
 
     assert asyncio.run(client.update()).message == "Not available"
@@ -277,20 +235,13 @@ def test_a_forecast_missing_at_first_is_read_on_the_next_cycle(store):
     assert asyncio.run(client.update()).weather.temperature == 14.2
 
 
-def test_needs_refresh_only_when_the_location_changes():
-    client = WeatherClient(TEST_DEVICE_ID, WeatherSettings(location="London"))
-
-    assert not client.needs_refresh(WeatherSettings(location="London"))
-    assert client.needs_refresh(WeatherSettings(location="Paris"))
-
-
-def test_needs_refresh_when_the_key_changes_or_the_broker_starts_sending_one():
-    client = make_client(key=LONDON)
+def test_needs_refresh_when_the_key_changes():
+    client = make_client()
 
     assert not client.needs_refresh(weather_section("London", LONDON))
     assert client.needs_refresh(weather_section("London", "london-ca-6058560"))  # London, Ontario
-    assert client.needs_refresh(weather_section("London"))
-    assert make_client().needs_refresh(weather_section("London", LONDON))
+    assert client.needs_refresh(weather_section("London", None))
+    assert make_client(key=None).needs_refresh(weather_section("London", LONDON))
 
 
 def test_needs_refresh_when_the_hd_screens_weather_design_changes():

@@ -289,14 +289,14 @@ def test_departures_client_draws_stored_entur_stops_without_asking_entur(store):
 
 
 def make_weather_client(location: str = "London") -> WeatherClient:
-    return WeatherClient(TEST_DEVICE_ID, WeatherSettings(location=location))
+    return WeatherClient(TEST_DEVICE_ID, WeatherSettings(location=location, key="london-gb-2643743"))
 
 
 @responses.activate  # with nothing registered: any call to Open-Meteo fails the test
 def test_weather_comes_from_the_store_without_asking_open_meteo(store):
     forecast = ForecastResponse.model_validate(forecast_json())
-    stored = StoredForecast(fetched_at=datetime.now(UTC), location="London", forecast=forecast)
-    store.set(keys.weather("London"), stored.model_dump_json())
+    stored = StoredForecast(fetched_at=datetime.now(UTC), location="london-gb-2643743", forecast=forecast)
+    store.set(keys.weather("london-gb-2643743"), stored.model_dump_json())
     client = make_weather_client("London")
     panel = client._update()
     assert panel.weather == weather_pages(forecast)[0]

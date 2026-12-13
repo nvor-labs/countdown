@@ -1,8 +1,4 @@
-"""The weather provider against mocked Open-Meteo (responses), and its stored forecast's round trip through JSON.
-
-A typed postcode's place comes from the store (fakeredis), as provider-locations writes it: test_weather_postcodes.py
-has those, both providers together.
-"""
+"""The weather provider against mocked Open-Meteo (responses), and its stored forecast's round trip through JSON."""
 
 import asyncio
 from datetime import UTC, datetime
@@ -12,7 +8,6 @@ import fakeredis
 import pytest
 import requests
 import responses
-from location_factory import FakeLocations
 from responses import matchers
 from weather_factory import forecast_json
 
@@ -22,7 +17,7 @@ from countdown_providers.weather.main import WeatherProvider, place_id_of
 from countdown_renderer.weather.weather_forecast import weather_pages
 from countdown_shared.store import keys
 from countdown_shared.store.models import StoredForecast
-from countdown_shared.weather.open_meteo import FORECAST_URL, GEOCODING_URL, PLACE_URL
+from countdown_shared.weather.open_meteo import FORECAST_URL, PLACE_URL
 
 NOW = datetime(2026, 10, 17, 12, 0, tzinfo=UTC)
 LONDON = "london-gb-2643743"
@@ -31,9 +26,9 @@ OSLO = "oslo-no-3143244"
 OSLO_PLACE = {"id": 3143244, "name": "Oslo", "latitude": 59.91273, "longitude": 10.74609, "country_code": "NO"}
 
 
-def make_provider(located: FakeLocations | None = None) -> WeatherProvider:
-    """Return a provider asking Open-Meteo on a plain session, and reading typed postcodes' places from `located`."""
-    return WeatherProvider(requests.Session(), (located or FakeLocations()).reader, now=lambda: NOW)
+def make_provider() -> WeatherProvider:
+    """Return a provider asking Open-Meteo on a plain session."""
+    return WeatherProvider(requests.Session(), now=lambda: NOW)
 
 
 def add_place(place: dict) -> None:
@@ -67,7 +62,7 @@ def calls_to(url: str) -> int:
         ("london", None),
         ("sw1a-1aa", None),
         ("", None),
-        # Slugs of typed text that end in a number, with no country before it: names, not GeoNames ids.
+        # Text that ends in a number, with no country before it: not a picked place's key.
         ("0150", None),
         ("oslo-0150", None),
         ("route-66", None),
@@ -98,7 +93,6 @@ def test_fetch_looks_a_place_up_by_its_id_and_forecasts_there():
     assert stored.fetched_at == NOW
     assert stored.forecast.utc_offset_seconds == forecast_json()["utc_offset_seconds"]
     assert forecast_points() == [(LONDON_PLACE["latitude"], LONDON_PLACE["longitude"])]
-    assert calls_to(GEOCODING_URL) == 0
 
 
 @responses.activate
@@ -126,43 +120,13 @@ def test_a_place_is_looked_up_once_then_cached():
 
 
 @responses.activate
-def test_a_key_without_an_id_is_geocoded_by_name():
-    responses.add(
-        responses.GET,
-        GEOCODING_URL,
-        json={"results": [{"name": "Tromsø", "latitude": 69.6489, "longitude": 18.95508}]},
-        match=[matchers.query_param_matcher({"name": "tromso", "count": "1", "format": "json"})],
-    )
-    add_forecast()
-    results = asyncio.run(make_provider().fetch(["tromso"]))
-    assert list(results) == ["tromso"]
-    assert forecast_points() == [(69.6489, 18.95508)]
-
-
-@responses.activate
-def test_a_slug_ending_in_a_number_is_geocoded_by_name_not_looked_up_by_id():
-    responses.add(
-        responses.GET,
-        GEOCODING_URL,
-        json={"results": [{"name": "Oslo", "latitude": 59.91, "longitude": 10.75}]},
-        match=[matchers.query_param_matcher({"name": "oslo 0150", "count": "1", "format": "json"})],
-    )
-    add_forecast()
-    assert list(asyncio.run(make_provider().fetch(["oslo-0150"]))) == ["oslo-0150"]
-    assert calls_to(PLACE_URL) == 0
-    assert forecast_points() == [(59.91, 10.75)]
-
-
-@responses.activate
-def test_a_place_open_meteo_cant_find_is_left_out_and_asked_again_next_time(caplog):
-    responses.add(responses.GET, GEOCODING_URL, json={})  # Open-Meteo leaves "results" out when nothing matches
-    provider = make_provider()
-    assert asyncio.run(provider.fetch(["nowhere-at-all"])) == {}
-    assert asyncio.run(provider.fetch(["nowhere-at-all"])) == {}
-    assert calls_to(GEOCODING_URL) == 2
-    assert calls_to(FORECAST_URL) == 0
-    assert "Open-Meteo can't find a subscribed place, so it has no weather" in caplog.messages
-    assert "nowhere" not in caplog.text  # a place says where a screen is
+def test_a_key_without_an_id_is_left_out_without_asking_open_meteo(caplog):
+    # The broker only makes keys of picked places; anything else isn't one, so nothing is looked up by its text.
+    assert asyncio.run(make_provider().fetch(["sw1a-1aa", "oslo-0150"])) == {}
+    assert not responses.calls
+    assert "A subscribed weather key has no GeoNames id, so it has no weather" in caplog.messages
+    assert "sw1a" not in caplog.text  # a key says where a screen is
+    assert "oslo" not in caplog.text
 
 
 @responses.activate

@@ -1,4 +1,4 @@
-"""Open-Meteo's geocoding and forecast, as the weather provider (countdown_providers.weather) asks for them.
+"""Open-Meteo's place lookup and forecast, as the weather provider (countdown_providers.weather) asks for them.
 
 The renderer doesn't call these: it reads the forecasts the provider stores (WeatherClient).
 """
@@ -6,28 +6,14 @@ The renderer doesn't call these: it reads the forecasts the provider stores (Wea
 from typing import TYPE_CHECKING
 
 from countdown_shared.core.http_session import DEFAULT_TIMEOUT
-from countdown_shared.weather.models import ForecastResponse, GeocodingResponse, GeocodingResult
+from countdown_shared.weather.models import ForecastResponse, GeocodingResult
 
 if TYPE_CHECKING:
     import requests
 
-GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
 # One place by its GeoNames id, as the config page's place picker stores it.
 PLACE_URL = "https://geocoding-api.open-meteo.com/v1/get"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
-
-
-def geocode(session: requests.Session, location: str) -> tuple[float, float] | None:
-    """Return the coordinates of the place Open-Meteo matches best to a name; None if none, raises if it can't ask.
-
-    Not for a UK postcode: the weather provider places those from the store (provider-locations looks them up).
-    """
-    response = session.get(
-        GEOCODING_URL, params={"name": location, "count": 1, "format": "json"}, timeout=DEFAULT_TIMEOUT
-    )
-    response.raise_for_status()
-    results = GeocodingResponse.model_validate(response.json()).results
-    return (results[0].latitude, results[0].longitude) if results else None
 
 
 def place_coordinates(session: requests.Session, place_id: int) -> tuple[float, float]:

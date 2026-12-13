@@ -48,6 +48,7 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.usefixtures("symbols_font")
 
 DEVICE_ID = "test-device"
+LONDON = "london-gb-2643743"
 
 
 BUS_STOP = "490000123W"
@@ -119,7 +120,7 @@ def _put_music(store, queue: dict, top: dict | None = None) -> None:
     store.set(keys.spotify_top(DEVICE_ID), json.dumps({"fetched_at": fetched_at, "spotify": lists}))
 
 
-def _put_forecast(store, forecast: dict, location: str = "London") -> None:
+def _put_forecast(store, forecast: dict, location: str = LONDON) -> None:
     """Store `location`'s forecast as the weather provider would."""
     stored = {"fetched_at": dt.datetime.now(dt.UTC).isoformat(), "location": location, "forecast": forecast}
     store.set(keys.weather(location), json.dumps(stored))
@@ -188,7 +189,7 @@ def _calls_to(url_prefix: str) -> int:
 
 def _put_cold_forecast(store, config: ConfigResponse) -> None:
     """Configure the weather for London, and store a freezing forecast for it."""
-    config.weather.location = "London"
+    config.weather.location, config.weather.key = "London", LONDON
     _put_forecast(
         store,
         forecast_json(
@@ -276,7 +277,7 @@ def test_full_render_cycle_when_nothing_is_playing(isolated_cwd, monkeypatch, st
 @responses.activate
 def test_full_render_cycle_with_weather(isolated_cwd, monkeypatch, store):
     config = _make_config()
-    config.weather.location = "London"
+    config.weather.location, config.weather.key = "London", LONDON
     _put_forecast(store, forecast_json())
     _put_energy(store)
     shown = _spy_on_frames(monkeypatch)
@@ -422,7 +423,7 @@ def test_clock_changes_reformat_the_panels_on_the_next_render(orientation, monke
     # The energy chart's hours, beside the weather either way.
     assert any(text.endswith((" AM", " PM")) and "until" not in text for text in twelve_hour[3])
     # Each render reads what it draws afresh.
-    assert reads.count(keys.weather("London")) == 3
+    assert reads.count(keys.weather(LONDON)) == 3
     assert reads.count(keys.energy(DEVICE_ID)) == 3
     assert reads.count(keys.departures(BUS_STOP)) == 3
 

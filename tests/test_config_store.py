@@ -18,7 +18,6 @@ from config_factory import CONFIGS, broker_payload, stops
 from pydantic import ValidationError
 
 from countdown_api import fixtures
-from countdown_renderer.weather.weather_client import location_key
 from countdown_shared.store import config as stored_config
 from countdown_shared.store import keys
 
@@ -114,7 +113,7 @@ def test_a_field_dropped_from_the_contract_is_not_read(store):
 
     config = _read(store, STORED | {"weather": weather})
 
-    assert location_key(config.weather) == "london-gb-2643743"
+    assert config.weather.key == "london-gb-2643743"
     assert "weather-key" not in config.model_dump_json()
 
 
@@ -122,7 +121,6 @@ def test_with_no_place_set_the_weather_has_no_key(store):
     config = _read(store, STORED | {"weather": {"location": "", "key": None}})
 
     assert config.weather.key is None
-    assert location_key(config.weather) == config.weather.location
 
 
 def test_a_value_the_contract_does_not_list_is_invalid(store):

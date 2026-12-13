@@ -100,8 +100,8 @@ def _fill(store) -> None:
         put_departures(store, stop_id, [("N155", "Somewhere", 300)], stop_letter="W")
     now = dt.datetime.now(dt.UTC)
     store.set(
-        keys.weather("London"),
-        json.dumps({"fetched_at": now.isoformat(), "location": "London", "forecast": forecast_json()}),
+        keys.weather("london-gb-2643743"),
+        json.dumps({"fetched_at": now.isoformat(), "location": "london-gb-2643743", "forecast": forecast_json()}),
     )
     hourly = {"data": [[(now - dt.timedelta(hours=h)).timestamp(), 0.5] for h in range(1, 4)]}
     empty = {"data": []}
@@ -129,7 +129,7 @@ def _config(stops: list[str] = STOPS):
         height=480,
         style={"orientation": "horizontal"},
         arrivals=stop_refs(*stops),
-        weather={"location": "London"},
+        weather={"location": "London", "key": "london-gb-2643743"},
         glowmarkt={"enabled": True},
         spotify={"enabled": True},
     )
