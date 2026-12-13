@@ -50,8 +50,9 @@ PACE_TTL_S = keys.PACE_TTL_S
 # How long to wait before resubscribing to `v1:sub:changed` after losing Redis.
 RESUBSCRIBE_S = 5.0
 # The sources whose ids the logs may name: stop ids, which say which stop a screen shows. Any other's say where a
-# screen, and someone's home, is (a postcode, a weather place's town), so a
-# failed batch of them is logged by its size alone. A provider with fixed_ids reads no source, so isn't named either.
+# screen, and someone's home, is (a postcode, or a weather key: always a picked town or city, <slug>-<cc>-<GeoNames
+# id>), so a failed batch of them is logged by its size alone. A provider with fixed_ids reads no source, so isn't
+# named either.
 NAMED_SOURCES = frozenset({keys.TFL, keys.ENTUR, keys.MTA, keys.LAMETRO})
 
 
