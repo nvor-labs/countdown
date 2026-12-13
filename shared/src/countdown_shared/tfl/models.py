@@ -289,18 +289,3 @@ class PostcodeResponse(BaseModel):
     """postcodes.io's envelope around a Postcode."""
 
     result: Postcode
-
-
-class Outcode(BaseModel):
-    """The centre of a postcode district ("SE17"), from postcodes.io's /outcodes/{outcode}."""
-
-    latitude: float
-    longitude: float
-    # Every country the district is in (one across a border is in two).
-    country: list[str] = []
-
-
-class OutcodeResponse(BaseModel):
-    """postcodes.io's envelope around an Outcode."""
-
-    result: Outcode

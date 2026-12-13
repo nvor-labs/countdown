@@ -1,8 +1,5 @@
 """The locations provider: where each postcode in `v1:sub:postcode` is, written to `v1:location:<place>`.
 
-And where each UK postcode or postcode district that a `v1:sub:weather` key is the slug of (`sw1a-1aa`, `se17`) is,
-for the weather provider (WeatherPostcodesProvider, a second runner in the same process).
-
 The one process that looks postcodes up: a UK postcode with postcodes.io (countdown_shared.notices.location's
 lookup_postcode), a Norwegian one (four digits, as the broker writes them) with Kartverket's address search
 (countdown_shared.notices.norway_feed's lookup_norwegian_postcode), a US ZIP code (five digits) with Zippopotam
@@ -31,8 +28,7 @@ new postcode's notices would wait a whole interval: the config save's nudge runs
 before its lookup is done. A postcode that isn't found, or whose place is unchanged, isn't announced: nothing about it
 would change.
 
-The lookups are synchronous (requests), so each batch runs in a worker thread (asyncio.to_thread), one at a time
-however many runners ask (the requests session isn't shared across threads).
+The lookups are synchronous (requests), so each batch runs in a worker thread (asyncio.to_thread).
 """
 
 import asyncio
@@ -42,14 +38,14 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from countdown_providers.config import Settings
-from countdown_providers.runner import serve_all
+from countdown_providers.runner import serve
 from countdown_shared.core.http_session import retrying_session
 from countdown_shared.core.log_format import configure_logging, error_reason
-from countdown_shared.notices.location import FULL_POSTCODE, OUTCODE, lookup_outcode, lookup_postcode
+from countdown_shared.notices.location import FULL_POSTCODE, lookup_postcode
 from countdown_shared.notices.norway_feed import lookup_norwegian_postcode
 from countdown_shared.notices.us_feed import is_us_zip, lookup_us_zip
 from countdown_shared.store import keys
-from countdown_shared.store.location import StoredLocation, weather_postcode
+from countdown_shared.store.location import StoredLocation
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -91,8 +87,6 @@ class LocationsProvider:
         self.locations: dict[str, StoredLocation] = {}
         # Postcode -> the place last announced for it (is_news). Only grows, as `locations` does.
         self.announced: dict[str, Postcode] = {}
-        # One batch's lookups at a time: the weather's postcodes (WeatherPostcodesProvider) are looked up here too.
-        self._lookups = asyncio.Lock()
 
     def output_key(self, item_id: str) -> str:
         """Write to `v1:location:<place>`."""
@@ -111,8 +105,7 @@ class LocationsProvider:
     async def fetch(self, ids: list[str]) -> dict[str, StoredLocation]:
         """Return where each postcode is, or that it doesn't exist; leaves out one that couldn't be looked up yet."""
         # One thread for the whole batch, one request after another: the requests session isn't shared across threads.
-        async with self._lookups:
-            return await asyncio.to_thread(self._fetch_blocking, ids)
+        return await asyncio.to_thread(self._fetch_blocking, ids)
 
     def _fetch_blocking(self, ids: list[str]) -> dict[str, StoredLocation]:
         results: dict[str, StoredLocation] = {}
@@ -153,60 +146,14 @@ class LocationsProvider:
             return lookup_us_zip(self.session, postcode)
         if FULL_POSTCODE.fullmatch(postcode):
             return lookup_postcode(self.session, postcode)
-        if OUTCODE.fullmatch(postcode):  # a district: only a weather key's (the broker's postcodes are whole ones)
-            return lookup_outcode(self.session, postcode)
         return None  # no shape postcodes.io, Kartverket or Zippopotam know, so nobody could place it
-
-
-class WeatherPostcodesProvider:
-    """Where the UK postcodes and postcode districts that weather location keys are slugs of are, for provider-weather.
-
-    A postcode typed as a screen's weather location (not picked as a place) is subscribed to as its slug (`sw1a-1aa`,
-    `se17`: countdown_shared.store.location.weather_postcode). Each is looked up by
-    `postcodes`, the LocationsProvider of this process, so with its cache, and written under the postcode's own key
-    (`v1:location:SW1A1AA`, `v1:location:SE17`), as for a notice board's. Any other weather key (a picked place's, or
-    other typed text's) is the weather provider's to look up with Open-Meteo, and is left out.
-    """
-
-    name = keys.WEATHER
-    ttl_s = LocationsProvider.ttl_s
-    interval_s = LocationsProvider.interval_s
-    # Published on (by the runner) after writing a place that's new or has moved, as LocationsProvider's is, so the
-    # weather provider (its wakes_on) reads a newly placed postcode at once.
-    announces = keys.LOCATION_CHANGED
-
-    def __init__(self, postcodes: LocationsProvider) -> None:
-        """Look the postcodes up with `postcodes`."""
-        self.postcodes = postcodes
-
-    def output_key(self, item_id: str) -> str:
-        """Write to `v1:location:<place>`, the key of the postcode `item_id` is the slug of."""
-        postcode = weather_postcode(item_id)
-        if postcode is None:  # fetch() returns only those that are one
-            msg = "not the slug of a postcode"
-            raise ValueError(msg)
-        return keys.location(postcode)
-
-    def is_news(self, item_id: str, written: StoredLocation) -> bool:
-        """Announce as LocationsProvider does, by the postcode the key is the slug of (one place, announced once)."""
-        return self.postcodes.is_news(weather_postcode(item_id) or item_id, written)
-
-    async def fetch(self, ids: list[str]) -> dict[str, StoredLocation]:
-        """Return where the postcode each key is the slug of is, by key; leaves out other keys, as LocationsProvider."""
-        wanted = {key: postcode for key in ids if (postcode := weather_postcode(key)) is not None}
-        if not wanted:
-            return {}
-        located = await self.postcodes.fetch(sorted(set(wanted.values())))
-        return {key: located[postcode] for key, postcode in wanted.items() if postcode in located}
 
 
 def main() -> None:
     """Run the `countdown-provider-locations` console script. postcodes.io, Kartverket and Zippopotam are keyless."""
     configure_logging()
     # countdown_shared's retrying session: retries connection errors and 502/503/504 with backoff.
-    session = retrying_session()
-    postcodes = LocationsProvider(session)
-    asyncio.run(serve_all([postcodes, WeatherPostcodesProvider(postcodes)], Settings.from_env()))
+    asyncio.run(serve(LocationsProvider(retrying_session()), Settings.from_env()))
 
 
 if __name__ == "__main__":

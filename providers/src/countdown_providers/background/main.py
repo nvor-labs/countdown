@@ -17,7 +17,7 @@ forecast stored (its provider is down, or new), or none of its own yet under `v1
 picture takes about a minute, so a place is a batch of its own (batch_size 1): each is written as it's made, and a
 stop is noticed between places. A cycle with several places due takes a few minutes; the next one simply starts late.
 
-Nothing logged names a place: a weather key is a town, or typed text that can be a postcode.
+Nothing logged names a place: a weather key is a town, which says where a screen is.
 """
 
 import asyncio

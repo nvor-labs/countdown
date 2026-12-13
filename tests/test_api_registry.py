@@ -80,11 +80,14 @@ def registry_with(**clients: AbstractClient) -> ApiRegistry:
     return registry
 
 
+LONDON = "london-gb-2643743"
+
+
 def _put_forecast(store) -> str:
     forecast = ForecastResponse.model_validate(forecast_json())
-    key = keys.weather("London")
+    key = keys.weather(LONDON)
     store.set(
-        key, StoredForecast(fetched_at=dt.datetime.now(dt.UTC), location="London", forecast=forecast).model_dump_json()
+        key, StoredForecast(fetched_at=dt.datetime.now(dt.UTC), location=LONDON, forecast=forecast).model_dump_json()
     )
     return key
 
@@ -94,7 +97,7 @@ def test_weather_shows_the_tab_of_the_minute_it_is_polled_in(store, rotation_clo
     seen = []
     for _ in range(5):
         # A registry of its own each minute, as each render builds one.
-        registry = registry_with(weather=WeatherClient(TEST_DEVICE_ID, WeatherSettings(location="London")))
+        registry = registry_with(weather=WeatherClient(TEST_DEVICE_ID, WeatherSettings(location="London", key=LONDON)))
         seen.append(registry.poll()["weather"].weather.period)
         rotation_clock.advance()
 
@@ -384,7 +387,7 @@ def _put_developer(store) -> str:
 
 STORED = {
     # The API, its client as the registry builds it, and how its provider fills its key (returning the key).
-    "weather": (lambda: WeatherClient(TEST_DEVICE_ID, WeatherSettings(location="London")), _put_forecast),
+    "weather": (lambda: WeatherClient(TEST_DEVICE_ID, WeatherSettings(location="London", key=LONDON)), _put_forecast),
     "developer": (
         lambda: DeveloperClient(TEST_DEVICE_ID, DeveloperSettings(enabled=True, style="hero")),
         _put_developer,

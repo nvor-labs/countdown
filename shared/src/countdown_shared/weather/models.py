@@ -27,13 +27,6 @@ class GeocodingResult(BaseModel):
     name: str
 
 
-class GeocodingResponse(BaseModel):
-    """The geocoder's matches, best first."""
-
-    # Open-Meteo leaves "results" out entirely (rather than sending []) when nothing matches
-    results: list[GeocodingResult] = []
-
-
 class CurrentConditions(OpenMeteoModel):
     """The weather now."""
 
