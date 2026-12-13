@@ -51,10 +51,9 @@ jobs:
       - name: Build countdown wheels
         # Every workspace member: the render pool (countdown-renderer), the providers and the libraries they depend on
         # (countdown-shared, countdown-api), none of which is on an index. And each image's third-party requirements,
-        # pinned and hashed from uv.lock.
-        run: |
-          uv sync --frozen
-          ./dev/build_dist.sh
+        # pinned and hashed from uv.lock. No `uv sync`: building and exporting need no environment, and syncing one
+        # would build lupa (fakeredis[lua], dev-only) from source for minutes, as it has no wheel for our Python.
+        run: ./dev/build_dist.sh
       # The images only install what is in dist/ (our packages never come from an index). That includes the
       # countdown_api wheel, which the build above makes from the submodule, stamped with the release's version.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
