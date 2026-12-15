@@ -60,7 +60,7 @@ def _catalogue(language: Language) -> dict[str | tuple[str, str], str | tuple[st
     with path.open("rb") as f:
         catalogue = read_po(f, locale=language)
     # Babel types ids and strings loosely (a list too); a .po file's are text, or tuples for a plural.
-    return {message.id: message.string for message in catalogue if message.id and message.string and not message.fuzzy}  # ty: ignore[invalid-return-type]
+    return {message.id: message.string for message in catalogue if message.id and message.string and not message.fuzzy}  # ty: ignore[invalid-explicit-return]
 
 
 def _(text: str) -> str:
