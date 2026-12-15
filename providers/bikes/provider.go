@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nvorkinn/countdown-api/go/countdownapi"
-	"github.com/nvorkinn/countdown-api/go/countdownapi/keys"
+	"github.com/nvor-labs/countdown-api/go/countdownapi"
+	"github.com/nvor-labs/countdown-api/go/countdownapi/keys"
 	"github.com/redis/go-redis/v9"
 )
 

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nvorkinn/countdown-api/go/countdownapi"
-	"github.com/nvorkinn/countdown-api/go/countdownapi/keys"
+	"github.com/nvor-labs/countdown-api/go/countdownapi"
+	"github.com/nvor-labs/countdown-api/go/countdownapi/keys"
 )
 
 const bikesFixture = "../../api/src/countdown_api/fixtures/bikes.json"

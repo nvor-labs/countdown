@@ -8,7 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/nvorkinn/countdown-api/go/countdownapi"
+	"github.com/nvor-labs/countdown-api/go/countdownapi"
 )
 
 // The GBFS feeds this reads, as versions 1.1 to 3.0 write them. Only the fields it uses are decoded: no vehicle

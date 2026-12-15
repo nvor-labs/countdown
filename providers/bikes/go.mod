@@ -1,9 +1,9 @@
-module github.com/nvorkinn/countdown/providers/bikes
+module github.com/nvor-labs/countdown/providers/bikes
 
 go 1.26.0
 
 require (
-	github.com/nvorkinn/countdown-api v0.0.0-00010101000000-000000000000
+	github.com/nvor-labs/countdown-api v0.0.0-00010101000000-000000000000
 	github.com/redis/go-redis/v9 v9.24.1
 )
 
@@ -17,4 +17,4 @@ require (
 )
 
 // The contract at the commit the api/ submodule records, not a download: what's tested is what's released.
-replace github.com/nvorkinn/countdown-api => ../../api
+replace github.com/nvor-labs/countdown-api => ../../api

@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nvorkinn/countdown-api/go/countdownapi"
+	"github.com/nvor-labs/countdown-api/go/countdownapi"
 )
 
 const earthRadiusMetres = 6_371_000.0

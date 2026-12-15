@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/nvorkinn/countdown-api/go/countdownapi"
+	"github.com/nvor-labs/countdown-api/go/countdownapi"
 )
 
 // clientName is how countdown names itself to Entur (ET-Client-Name) and to Oslo Bysykkel (Client-Identifier).
