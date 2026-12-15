@@ -6,7 +6,8 @@ Copilot premium requests this month.
 
 Moved here from countdown-server's broker/clients/github.py with the developer provider. Nothing logged here quotes a
 failed request's text, which has its URL: only the error's reason (log_format.error_reason). The token is only ever in
-the Authorization header, and the ETag cache's keys (`github-etag:<SHA-256>`) are scoped by its hash.
+the Authorization header, and the ETag cache's keys (the store contract's `v1:github-etag:<SHA-256>`,
+keys.github_etag) are scoped by its hash.
 """
 
 import hashlib
@@ -23,6 +24,7 @@ from redis import RedisError
 
 from countdown_providers.developer import workflow_graph
 from countdown_shared.core.log_format import error_reason
+from countdown_shared.store import keys
 
 if TYPE_CHECKING:
     from redis import Redis
@@ -247,7 +249,7 @@ class Api:
     def read(self, path: str, *, raw: bool = False, **params: str | int) -> str:
         """Return the text at `path`, revalidating a cached ETag: GitHub doesn't count authenticated 304s."""
         identity = json.dumps([self.cache_scope, path, params, raw], sort_keys=True)
-        key = f"github-etag:{hashlib.sha256(identity.encode()).hexdigest()}"
+        key = keys.github_etag(hashlib.sha256(identity.encode()).hexdigest())
         cached = None
         if self.cache is not None:
             try:
@@ -266,7 +268,7 @@ class Api:
             text = response.text
             if self.cache is not None and (etag := response.headers.get("ETag")):
                 try:
-                    self.cache.set(key, json.dumps({"etag": etag, "text": text}), ex=3600)
+                    self.cache.set(key, json.dumps({"etag": etag, "text": text}), ex=keys.GITHUB_ETAG_TTL_S)
                 except RedisError as e:
                     logger.warning("GitHub ETag cache write failed (%s)", error_reason(e))
         return text

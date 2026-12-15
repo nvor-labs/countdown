@@ -12,7 +12,8 @@ countdown_api.keys (its builders say what each holds, its TTL, and who writes an
   no TTL, and `v1:pairing:<device id>` (`pairing`), while the device has a code to show, with the code's own TTL. See
   store.config and store.pairing.
 - The broker's providers' data (read by the renderers): `energy`, `spotify`, `spotify_top`, `album_art` (an image's own
-  bytes, not JSON), `developer` and `parcels`.
+  bytes, not JSON), `developer` and `parcels`; and the developer provider's own GitHub ETag cache, by the SHA-256 of a
+  request (`github_etag`, GITHUB_ETAG_TTL_S), which only it reads.
 - Pace (written by any provider, with a short TTL, read by the broker): `pace`.
 - Frames (written by the render pool, read by countdown-server): `frame`, a hash. See store.frame_record.
 - This side's providers' data (written by the providers with a TTL, read by the renderers and countdown-server): one
@@ -60,6 +61,7 @@ from countdown_api.keys import (
     ENTUR_SITUATIONS_TTL_S,
     FLOODS_TTL_S,
     FRAME_TTL_S,
+    GITHUB_ETAG_TTL_S,
     GLOW,
     LAMETRO,
     LOCATION_TTL_S,
@@ -104,6 +106,7 @@ from countdown_api.keys import (
     entur_situations,
     floods,
     frame,
+    github_etag,
     location,
     met_office,
     nws,
@@ -142,6 +145,7 @@ __all__ = [
     "ENTUR_SITUATIONS_TTL_S",
     "FLOODS_TTL_S",
     "FRAME_TTL_S",
+    "GITHUB_ETAG_TTL_S",
     "GLOW",
     "LAMETRO",
     "LOCATION_CHANGED",
@@ -190,6 +194,7 @@ __all__ = [
     "entur_situations",
     "floods",
     "frame",
+    "github_etag",
     "location",
     "met_office",
     "metalerts",
