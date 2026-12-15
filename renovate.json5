@@ -41,7 +41,7 @@
     {
       // Its countdown-api is the submodule (a `replace`), which bump-countdown-api.yml moves, not a version to update.
       matchManagers: ["gomod"],
-      matchPackageNames: ["github.com/nvorkinn/countdown-api"],
+      matchPackageNames: ["github.com/nvor-labs/countdown-api"],
       enabled: false,
     },
   ],

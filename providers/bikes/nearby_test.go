@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nvorkinn/countdown-api/go/countdownapi"
+	"github.com/nvor-labs/countdown-api/go/countdownapi"
 )
 
 func fakeSystem(id string, at time.Time, stations []countdownapi.BikeStation,

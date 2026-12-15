@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nvorkinn/countdown-api/go/countdownapi"
+	"github.com/nvor-labs/countdown-api/go/countdownapi"
 )
 
 func TestFlexBoolReadsBooleansAndOnesAndZeros(t *testing.T) {
