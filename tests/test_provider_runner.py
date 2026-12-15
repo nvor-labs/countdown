@@ -10,7 +10,7 @@ import pytest
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from countdown_providers import runner as runner_module
-from countdown_providers.config import DEFAULT_REDIS_URL, Settings
+from countdown_providers.config import DEFAULT_REDIS_URL, SYNC_REDIS_TIMEOUT_S, Settings
 from countdown_providers.runner import PACE_TTL_S, ProviderRunner, next_tick, serve, serve_all
 from countdown_providers.sharding import Shard, shard_of
 from countdown_shared.store import keys
@@ -358,6 +358,23 @@ def test_settings_make_a_client_that_decodes_unless_asked_not_to():
         kwargs = client.connection_pool.connection_kwargs
         assert (kwargs["decode_responses"], kwargs["password"]) == (decodes, "pw")
     assert Settings().redis(decode_responses=False).connection_pool.connection_kwargs["decode_responses"] is False
+
+
+def test_settings_make_a_synchronous_client_to_the_same_redis_that_decodes():
+    settings = Settings(redis_url="redis://redis.example:6380/2", redis_password="redis-secret")
+
+    kwargs = settings.sync_redis().connection_pool.connection_kwargs
+
+    assert (kwargs["host"], kwargs["port"], kwargs["db"]) == ("redis.example", 6380, 2)
+    assert kwargs["password"] == "redis-secret"
+    assert kwargs["decode_responses"] is True
+    assert kwargs["socket_timeout"] == kwargs["socket_connect_timeout"] == SYNC_REDIS_TIMEOUT_S
+
+
+def test_settings_synchronous_client_keeps_the_urls_own_password_without_one():
+    settings = Settings(redis_url="redis://:url-secret@redis.example:6379/0")
+
+    assert settings.sync_redis().connection_pool.connection_kwargs["password"] == "url-secret"
 
 
 def test_written_value_is_the_models_json(redis):

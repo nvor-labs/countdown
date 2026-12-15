@@ -27,8 +27,8 @@ import responses
 from countdown_api import fixtures
 from countdown_api import keys as store_keys
 from countdown_providers.broker import InternalApiError
-from countdown_providers.config import Settings
-from countdown_providers.music import album_art, apple_music_api, main, render_jobs, spotify_api
+from countdown_providers.config import SYNC_REDIS_TIMEOUT_S, Settings
+from countdown_providers.music import album_art, apple_music_api, main, spotify_api
 from countdown_providers.music.album_art import ART_TTL_S, MAX_ART_BYTES, AlbumArt, art_key, art_url, art_urls
 from countdown_providers.music.main import (
     BURST_INTERVAL_S,
@@ -44,6 +44,7 @@ from countdown_providers.music.main import (
     top_key,
 )
 from countdown_providers.runner import ProviderRunner
+from countdown_shared.store import render_queue
 from countdown_shared.store.keys import RENDER_JOBS, RENDER_SCREENS, render_queued
 
 PLAYER = fixtures.load("music_player.json")
@@ -1215,20 +1216,10 @@ def test_apple_music_alone_never_bursts_and_is_fetched_once_a_minute(runner, pro
 def test_a_render_job_that_cant_be_queued_doesnt_cost_the_position(runner, store, device):
     device_id = device()
     _pool(store, device_id)
-    with patch.object(render_jobs, "enqueue", side_effect=lambda *_: 0):
+    with patch.object(render_queue, "enqueue_pooled", side_effect=lambda *_: 0):
         _run(runner)
 
     assert _stored(store, player_key(device_id))["spotify_playback"] is not None
-
-
-def test_a_redis_that_cant_queue_a_job_is_logged_not_raised(caplog):
-    down = fakeredis.FakeServer()
-    down.connected = False
-
-    assert render_jobs.enqueue(fakeredis.FakeRedis(server=down), ["device-1"]) == 0
-    assert render_jobs.enqueue(fakeredis.FakeRedis(server=down), []) == 0
-
-    assert "Couldn't queue 1 render jobs (ConnectionError)" in caplog.text
 
 
 # --- main -------------------------------------------------------------------------------------------------------------
@@ -1256,7 +1247,7 @@ def test_main_serves_the_provider_with_the_brokers_client_and_its_own_redis(monk
     assert settings == Settings.from_env()
     options = provider.store.connection_pool.connection_kwargs
     assert (options["port"], options["db"], options["password"]) == (6390, 2, "redis-secret")
-    assert options["socket_timeout"] == main.REDIS_TIMEOUT_S
+    assert options["socket_timeout"] == SYNC_REDIS_TIMEOUT_S
 
 
 def test_main_without_a_token_or_password_warns_and_still_starts(monkeypatch, caplog):
