@@ -51,6 +51,7 @@ from zoneinfo import ZoneInfo
 import requests
 from redis import RedisError
 
+from countdown_api import internal
 from countdown_api import keys as api_keys
 from countdown_api import models as store_models
 from countdown_providers.broker import InternalApiError
@@ -93,8 +94,8 @@ ALWAYS_SHOWN = frozenset({"out_for_delivery", "exception"})
 CARRIERS_TTL_S = 24 * 60 * 60
 TTL_S = keys.PARCELS_TTL_S
 STATUS_TTL_S = api_keys.PARCELS_STATUS_TTL_S
-# Where the broker lists the devices to poll (its routes/internal/parcel.py).
-TARGETS_PATH = "/internal/providers/parcel/targets"
+# Where the broker lists the devices to poll (the store contract's listParcelTargets).
+TARGETS_PATH = internal.LIST_PARCEL_TARGETS.path()
 # More than a shard will ever have: every subscribed device is one batch, so the broker is asked once a cycle.
 BATCH_SIZE = 1_000_000
 

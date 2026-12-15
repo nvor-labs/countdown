@@ -39,6 +39,7 @@ from typing import TYPE_CHECKING
 
 import requests
 
+from countdown_api import internal
 from countdown_providers.broker import InternalApiError
 from countdown_providers.config import Settings
 from countdown_providers.developer import ai_plans, github, render_jobs, sync_redis
@@ -70,8 +71,8 @@ PACE_TTL_S = keys.PACE_TTL_S
 # Short enough that a provider down for a while shows as missing data, not stale. The store contract's, as are the
 # keys.
 TTL_S = keys.DEVELOPER_TTL_S
-# Where the broker lists the devices to poll.
-TARGETS_PATH = "/internal/providers/developer/targets"
+# Where the broker lists the devices to poll (the store contract's listDeveloperTargets).
+TARGETS_PATH = internal.LIST_DEVELOPER_TARGETS.path()
 # More than a shard will ever have: every subscribed device is one batch, so the broker is asked once a cycle.
 BATCH_SIZE = 1_000_000
 

@@ -19,7 +19,7 @@ import pytest
 import redis
 import requests
 
-from countdown_api import fixtures
+from countdown_api import fixtures, internal
 from countdown_api import models as api_models
 from countdown_providers.broker import InternalApiError, InternalClient
 from countdown_providers.config import Settings
@@ -742,3 +742,47 @@ def test_without_a_password_the_urls_own_is_kept():
     settings = Settings(redis_url="redis://:url-secret@redis.example:6379/0")
 
     assert sync_redis.connect(settings).connection_pool.connection_kwargs["password"] == "url-secret"
+
+
+# The store contract's internal API (countdown_api.internal): its path, and its examples of the broker's answers.
+
+INTERNAL = fixtures.load("internal_providers.json")
+
+
+def test_the_targets_path_is_the_contracts():
+    assert (
+        TARGETS_PATH == internal.LIST_DEVELOPER_TARGETS.path() == INTERNAL["operations"]["listDeveloperTargets"]["path"]
+    )
+
+
+def test_the_contracts_example_targets_are_polled_with_and_without_a_token(sync_store):
+    example = INTERNAL["operations"]["listDeveloperTargets"]["answer"]
+    api_models.InternalDeveloperTargets.model_validate(example)
+    client = FakeClient()
+    client.targets = example["targets"]
+    with_token, without = (target["device_id"] for target in example["targets"])
+    provider = DeveloperProvider(client, sync_store, clock=lambda: FETCHED_AT)
+
+    summary = _run(provider, ids=[with_token, without])
+
+    assert [call.args[0] for call in summary.call_args_list] == [example["targets"][0]["github_token"]]
+    assert _stored(sync_store, stored_key(with_token))["github"] == GITHUB
+    assert _stored(sync_store, stored_key(without))["github"] is None
+
+
+@pytest.mark.parametrize(
+    "refusal", [r for r in INTERNAL["refusals"] if r["operation"] == "listDeveloperTargets"], ids=lambda r: r["status"]
+)
+def test_the_contracts_refusals_skip_the_cycle_and_are_logged_by_status(sync_store, refusal, caplog):
+    session = Mock(spec=requests.Session)
+    session.request = Mock(return_value=_answer(refusal["status"], refusal["answer"]))
+    client = InternalClient("http://127.0.0.1:5001", "internal-token", session=session, sleep=lambda _: None)
+    provider = DeveloperProvider(client, sync_store, clock=lambda: FETCHED_AT)
+
+    with caplog.at_level(logging.WARNING), patch("countdown_providers.developer.github.summary") as summary:
+        assert provider.run_cycle(["a1b2c3d4e5f6"]) == 0
+
+    summary.assert_not_called()
+    assert sync_store.keys("*") == []
+    assert str(refusal["status"]) in caplog.text
+    assert "internal-token" not in caplog.text

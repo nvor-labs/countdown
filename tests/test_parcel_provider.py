@@ -26,7 +26,7 @@ import redis
 import requests
 import responses
 
-from countdown_api import fixtures
+from countdown_api import fixtures, internal
 from countdown_api import keys as api_keys
 from countdown_api import models as store_models
 from countdown_providers.broker import InternalApiError, InternalClient
@@ -992,3 +992,32 @@ def test_a_subscription_that_fails_makes_the_cycle_a_tick_and_is_tried_again(clo
     _nudge(store)
     asyncio.run(runner.run_cycle())
     assert fake.keys == [KEY, KEY]
+
+
+# The store contract's internal API (countdown_api.internal): its path, and its examples of the broker's answers.
+
+INTERNAL = fixtures.load("internal_providers.json")
+
+
+def test_the_targets_path_is_the_contracts():
+    path = INTERNAL["operations"]["listParcelTargets"]["path"]
+    assert parcel.TARGETS_PATH == internal.LIST_PARCEL_TARGETS.path() == path
+
+
+def test_the_contracts_example_targets_are_read_as_they_are_meant(sync_store, clock, fake):
+    example = INTERNAL["operations"]["listParcelTargets"]["answer"]
+    store_models.InternalParcelTargets.model_validate(example)
+
+    assert parcel.wanted_from(example) == [
+        parcel.Wanted("a1b2c3d4e5f6", "example-parcel-key-not-a-real-one", "Europe/London", None, 4 * 60 * 60),
+        parcel.Wanted("c3d4e5f6a7b8", "example-parcel-key-not-a-real-one", "Europe/Oslo", 2, 24 * 60 * 60),
+    ]
+
+    broker = FakeBroker({})
+    broker.answer = example
+    broker.subscribed = [target["device_id"] for target in example["targets"]]
+    Run(make_provider(sync_store, clock, broker, fake), broker)()
+
+    # One account's two screens: Parcel is asked once, and both are written.
+    assert fake.keys == ["example-parcel-key-not-a-real-one"]
+    assert all(stored(sync_store, parcels_key(device_id)) is not None for device_id in broker.subscribed)
