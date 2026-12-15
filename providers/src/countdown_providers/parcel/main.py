@@ -15,9 +15,9 @@ screen is awake (POLL_FROM_HOUR..POLL_UNTIL_HOUR, in its time zone), so a key se
 and none overnight. A cycle started early by `v1:sub:changed` (some config was saved) only asks the devices whose key is
 new or changed, or whose status key is gone: the config save deletes `v1:parcels` and `v1:parcels-status` whenever a
 key is posted, so a missing status is the signal to try the key afresh (a refused one too). A tick holds every key to
-MIN_GAP_S between requests. The runner doesn't say which a cycle is, but it runs one only as the process starts (taken
-as a tick, as countdown-server's loop did), on a tick of interval_s (epoch-aligned), or early for a nudge: so a cycle
-that starts more than TICK_SLACK_S from a tick is a nudge's (fetch).
+MIN_GAP_S between requests. The runner doesn't say which a cycle is, so the provider listens on `v1:sub:changed` too,
+as countdown-server's loop did: a cycle with a message since the last is a nudge's (fetch). The first, as the process
+starts, is a tick's.
 
 A 401 writes `invalid_key` and stops asking that key until the next nudge; a 429 writes `rate_limited` and leaves the
 key alone until Parcel says (or BACKOFF_S). Any other failure only loses that device's poll: its parcels expire if it
@@ -49,6 +49,7 @@ from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
 import requests
+from redis import RedisError
 
 from countdown_api import keys as api_keys
 from countdown_api import models as store_models
@@ -57,7 +58,7 @@ from countdown_providers.config import Settings
 from countdown_providers.developer import render_jobs, sync_redis
 from countdown_providers.parcel import client as parcel_client
 from countdown_providers.runner import serve
-from countdown_shared.core.log_format import configure_logging
+from countdown_shared.core.log_format import configure_logging, error_reason
 from countdown_shared.store import keys
 
 if TYPE_CHECKING:
@@ -65,6 +66,7 @@ if TYPE_CHECKING:
 
     import redis
     from pydantic import BaseModel
+    from redis.client import PubSub
 
     from countdown_providers.broker import InternalClient
 
@@ -95,10 +97,6 @@ STATUS_TTL_S = api_keys.PARCELS_STATUS_TTL_S
 TARGETS_PATH = "/internal/providers/parcel/targets"
 # More than a shard will ever have: every subscribed device is one batch, so the broker is asked once a cycle.
 BATCH_SIZE = 1_000_000
-# How far from one of its ticks a cycle can start and still be the tick's: the runner wakes for a tick at about the
-# tick (by a clock that may drift a little from this one), and reads the subscriptions before fetch() starts. A config
-# saved within it of a tick is taken as the tick's cycle, as the old loop's would be if it came just after.
-TICK_SLACK_S = 10
 
 # Parcel's status codes (docs: api-view-deliveries) as the store contract's statuses. A code not here is "unknown".
 STATUSES = {
@@ -295,8 +293,8 @@ class ParcelProvider:
         self.clock = clock
         self._deliveries = deliveries
         self._carrier_names = carrier_names
-        # Whether a cycle has run: the first, as the process starts, is a tick's whenever it starts.
-        self._started = False
+        # Subscribed to `v1:sub:changed` on the first cycle, to tell a nudge's cycle from a tick's (see _nudged).
+        self._pubsub: PubSub | None = None
         # By device id: the key last asked with (kept in memory only), when, and the screen's window then.
         self._asked: dict[str, tuple[str, float, tuple[int | None, int]]] = {}
         # Devices whose key Parcel refused, by the key: not asked again until a nudge.
@@ -316,18 +314,45 @@ class ParcelProvider:
     async def fetch(self, ids: list[str]) -> dict[str, BaseModel]:
         """Poll the devices among `ids` the broker lists, writing each as it's polled; return nothing to write.
 
-        Whether a config save started the cycle is told from when it starts (see the module).
+        Whether a config save started the cycle is told from the messages on `v1:sub:changed` (see _nudged).
         """
-        await asyncio.to_thread(self.run_cycle, ids, nudged=self._nudged(self.clock()))
+        await asyncio.to_thread(self._fetch_blocking, ids)
         return {}
 
-    def _nudged(self, now: float) -> bool:
-        """Whether a cycle starting at `now` was started by a nudge: it isn't the first, and isn't near a tick."""
-        if not self._started:
-            self._started = True
+    def _fetch_blocking(self, ids: list[str]) -> int:
+        return self.run_cycle(ids, nudged=self._nudged())
+
+    def _nudged(self) -> bool:
+        """Whether a message came on `v1:sub:changed` since the last cycle: a config save, which woke the runner.
+
+        The runner wakes on the same message, and reads the subscriptions before fetch() asks, so it's here by then;
+        one that comes during a cycle runs another, which sees it. The first cycle subscribes, and is a tick's, as the
+        process's first was in countdown-server's loop. If Redis drops the subscription, the cycle is a tick's, and the
+        next subscribes again.
+        """
+        if self._pubsub is None:
+            pubsub = self.store.pubsub()
+            try:
+                pubsub.subscribe(keys.SUB_CHANGED)
+            except RedisError as e:
+                pubsub.close()
+                logger.warning(
+                    "Parcel: couldn't listen on %s (%s); trying again next cycle", keys.SUB_CHANGED, error_reason(e)
+                )
+                return False
+            self._pubsub = pubsub
             return False
-        offset = now % self.interval_s
-        return min(offset, self.interval_s - offset) > TICK_SLACK_S
+        nudged = False
+        try:
+            # Every message that's waiting (and the subscription's own confirmation, at first), none waited for.
+            while (message := self._pubsub.get_message(timeout=0)) is not None:
+                nudged = nudged or message["type"] == "message"
+        except RedisError as e:
+            self._pubsub.close()
+            self._pubsub = None
+            logger.warning("Parcel: lost %s (%s); listening again next cycle", keys.SUB_CHANGED, error_reason(e))
+            return False
+        return nudged
 
     def run_cycle(self, ids: list[str], *, nudged: bool) -> int:
         """Ask Parcel for every device among `ids` that is due and write it; return how many keys were written.

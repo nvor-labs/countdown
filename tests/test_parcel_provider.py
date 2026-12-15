@@ -7,8 +7,8 @@ against `responses`. Nor is the broker's internal API, which lists the devices t
 polled are those both subscribed (`v1:sub:parcel`, the runner's ids) and listed by the broker.
 
 A cycle a config save started (a nudge) asks only the devices whose key is new; the runner doesn't say which a cycle
-is, so the provider tells from the time (see ParcelProvider.fetch). `run_cycle` takes it outright, as the old
-provider's `nudged` did.
+is, so the provider listens on `v1:sub:changed` itself (see ParcelProvider.fetch). `run_cycle` takes it outright, as
+the old provider's `nudged` did.
 """
 
 import asyncio
@@ -17,10 +17,12 @@ import logging
 import subprocess
 import sys
 from datetime import UTC, datetime
+from unittest.mock import Mock
 from urllib.parse import parse_qs, urlsplit
 
 import fakeredis
 import pytest
+import redis
 import requests
 import responses
 
@@ -750,7 +752,7 @@ def test_a_broker_failure_is_logged_without_the_key_or_the_answer(run, broker, c
 
 
 # Under the runner: its ids from `v1:sub:parcel`, the provider's writes on its own client, and whether a cycle is a
-# tick or a nudge told from the time.
+# tick or a nudge told from a message on `v1:sub:changed`.
 
 
 class Store:
@@ -810,33 +812,41 @@ def test_a_shard_asks_only_for_its_own_devices(clock, broker, device_keys, fake)
     assert 0 < len(fake.keys) < len(device_keys)
 
 
-def test_a_cycle_off_the_tick_is_a_nudge_and_one_on_it_a_tick(clock, broker, fake):
-    """The runner runs a cycle on each tick of interval_s, epoch-aligned, and one early only for a nudge."""
+def _nudge(store):
+    """Publish what the broker does after a config save, which wakes the runner for a cycle."""
+    store.sync.publish(keys.SUB_CHANGED, "")
+
+
+def test_a_cycle_after_a_message_on_sub_changed_is_a_nudge_and_one_without_a_tick(clock, broker, fake):
     store = Store()
     store.subscribe(DEVICE)
     fake.answer = client.InvalidKeyError("Parcel refused the key")
     runner = ProviderRunner(make_provider(store.sync, clock, broker, fake), store.runner)
 
-    # The first cycle, as the process starts, is a tick's, whenever it starts.
-    clock.now += 7 * 60
+    # The first cycle, as the process starts, is a tick's.
     asyncio.run(runner.run_cycle())
     assert len(fake.keys) == 1
 
     # The next tick: a refused key isn't asked again.
-    clock.now = NOW.timestamp() + parcel.INTERVAL_S
+    clock.now += parcel.INTERVAL_S
     asyncio.run(runner.run_cycle())
     assert len(fake.keys) == 1
 
-    # The owner saves the key again (deleting the status key), and the broker's nudge runs a cycle mid-interval.
+    # The owner saves the key again, which deletes the status key, and the broker's nudge runs a cycle.
     store.sync.delete(status_key(DEVICE))
     fake.answer = [delivery()]
-    clock.now += 90
+    clock.now += 30
+    _nudge(store)
     asyncio.run(runner.run_cycle())
     assert len(fake.keys) == 2
     assert store.sync.get(status_key(DEVICE)) == "ok"
 
+    # The next cycle has had no message: a tick, which holds the key to the gap.
+    asyncio.run(runner.run_cycle())
+    assert len(fake.keys) == 2
 
-def test_a_tick_the_runner_wakes_for_a_moment_early_is_still_a_tick(clock, broker, fake):
+
+def test_a_cycle_without_a_message_is_a_tick_whenever_it_starts(clock, broker, fake):
     store = Store()
     store.subscribe(DEVICE)
     fake.answer = client.InvalidKeyError("Parcel refused the key")
@@ -845,10 +855,26 @@ def test_a_tick_the_runner_wakes_for_a_moment_early_is_still_a_tick(clock, broke
     # Which a nudge would ask afresh, and a tick leaves alone: the key is the one Parcel refused.
     store.sync.delete(status_key(DEVICE))
 
-    clock.now = NOW.timestamp() + parcel.INTERVAL_S - 0.5
+    clock.now += parcel.INTERVAL_S - 0.5
     asyncio.run(runner.run_cycle())
 
     assert len(fake.keys) == 1
+
+
+def test_a_nudge_just_after_a_tick_is_a_nudge_still(clock, broker, fake):
+    """Told by the message, not the time: a key saved again right after a tick is asked at once."""
+    store = Store()
+    store.subscribe(DEVICE)
+    runner = ProviderRunner(make_provider(store.sync, clock, broker, fake), store.runner)
+    asyncio.run(runner.run_cycle())
+
+    store.sync.delete(status_key(DEVICE), parcels_key(DEVICE))
+    clock.now += 2
+    _nudge(store)
+    asyncio.run(runner.run_cycle())
+
+    assert len(fake.keys) == 2
+    assert stored(store.sync) is not None
 
 
 def test_overnight_only_a_nudge_asks(broker, fake):
@@ -861,9 +887,39 @@ def test_overnight_only_a_nudge_asks(broker, fake):
     asyncio.run(runner.run_cycle())
     assert fake.keys == []
 
+    clock.now += parcel.INTERVAL_S
+    asyncio.run(runner.run_cycle())
+    assert fake.keys == []
+
     clock.now += 3 * 60
+    _nudge(store)
     asyncio.run(runner.run_cycle())
     assert fake.keys == [KEY]
+
+
+def test_losing_the_subscription_makes_the_cycle_a_tick_and_it_listens_again(clock, broker, fake, caplog):
+    store = Store()
+    store.subscribe(DEVICE)
+    provider = make_provider(store.sync, clock, broker, fake)
+    runner = ProviderRunner(provider, store.runner)
+    asyncio.run(runner.run_cycle())
+    store.sync.delete(status_key(DEVICE), parcels_key(DEVICE))
+    lost = provider._pubsub
+    lost.get_message = lambda **_: (_ for _ in ()).throw(redis.ConnectionError("Error reading from 127.0.0.1:6379"))
+
+    clock.now += 60
+    with caplog.at_level(logging.WARNING):
+        asyncio.run(runner.run_cycle())
+    assert len(fake.keys) == 1
+    assert "ConnectionError" in caplog.text
+    assert "127.0.0.1" not in caplog.text
+
+    # Subscribed again: the next save's nudge is heard.
+    clock.now += 60
+    asyncio.run(runner.run_cycle())
+    _nudge(store)
+    asyncio.run(runner.run_cycle())
+    assert len(fake.keys) == 2
 
 
 def test_the_broker_unreachable_keeps_whats_stored_through_the_runner(clock, broker, fake):
@@ -911,3 +967,28 @@ def test_the_parcel_provider_loads_none_of_the_developers_github():
     loaded = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout  # noqa: S603
 
     assert loaded.strip() == "[]"
+
+
+def test_a_subscription_that_fails_makes_the_cycle_a_tick_and_is_tried_again(clock, broker, fake, caplog, monkeypatch):
+    store = Store()
+    store.subscribe(DEVICE)
+    provider = make_provider(store.sync, clock, broker, fake)
+    runner = ProviderRunner(provider, store.runner)
+    real = store.sync.pubsub
+    failing = Mock()
+    failing.subscribe.side_effect = redis.ConnectionError("Error connecting to 127.0.0.1:6379")
+    monkeypatch.setattr(store.sync, "pubsub", lambda: failing)
+
+    with caplog.at_level(logging.WARNING):
+        asyncio.run(runner.run_cycle())
+    assert fake.keys == [KEY]
+    assert "ConnectionError" in caplog.text
+    assert "127.0.0.1" not in caplog.text
+    failing.close.assert_called_once()
+
+    monkeypatch.setattr(store.sync, "pubsub", real)
+    store.sync.delete(status_key(DEVICE))
+    asyncio.run(runner.run_cycle())  # subscribes: a tick's, within the gap, so not asked
+    _nudge(store)
+    asyncio.run(runner.run_cycle())
+    assert fake.keys == [KEY, KEY]
