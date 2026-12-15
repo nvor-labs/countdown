@@ -5,7 +5,8 @@ name: providers
 services:
   # The providers (see ../../providers/README.md): one per API, all but bikes from the one image, each picking its
   # provider by `command`. They fetch what the broker's subscriptions in Redis ask for and write it back there, on the
-  # host's Redis (host networking). Every deploy starts and upgrades them; REDIS_PASSWORD (redis.env, and TFL_APP_KEY in
+  # host's Redis (host networking). Every deploy starts and upgrades them (all but those in the `broker-providers`
+  # profile, at the end, which no deploy turns on yet); REDIS_PASSWORD (redis.env, and TFL_APP_KEY in
   # tfl.env for the TfL providers, OPENAI_API_KEY in openai.env for the backgrounds) is in the secrets files the deploy
   # fetched from OpenBao (secrets-map.json), and a missing one fails the deploy rather than start them unauthenticated.
   # A provider that asks the broker's internal API (countdown_providers/broker.py) lists internal.env too
@@ -284,5 +285,107 @@ services:
       driver: json-file
       options:
         tag: provider-background
+        max-size: 10m
+        max-file: "3"
+
+  # The providers moved from countdown-server, which ask the broker's internal API (internal.env, INTERNAL_API_TOKEN)
+  # for what only it has: a device's tokens or a household's accounts. They write the same keys countdown-server's own
+  # copies do, so the two mustn't run at once: they're in the profile `broker-providers`, which deploy.sh never turns
+  # on, so no deploy starts them. The cutover takes the profile out, in the same release window as countdown-server
+  # removes its copies (see README.md). Each runs its whole shard as one batch, which SIGTERM lets finish (a cycle
+  # makes several requests per device, each allowed 10 s), so each gets longer than the default 10 s when stopped.
+
+  # Each Glow device's energy readings (v1:sub:glow), from Glowmarkt, with the accounts the broker gives it.
+  glow:
+    image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+    command: countdown-provider-glow
+    profiles: [broker-providers]
+    pull_policy: always
+    restart: unless-stopped
+    network_mode: host
+    stop_grace_period: 60s
+    env_file:
+      - ${SECRETS_DIR:?set by deploy.sh}/redis.env
+      - ${SECRETS_DIR:?set by deploy.sh}/internal.env
+    logging:
+      driver: json-file
+      options:
+        tag: provider-glow
+        max-size: 10m
+        max-file: "3"
+
+  # Each touchscreen's podcasts (v1:sub:nrk), from its owner's NRK account, with the token the broker renews.
+  nrk:
+    image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+    command: countdown-provider-nrk
+    profiles: [broker-providers]
+    pull_policy: always
+    restart: unless-stopped
+    network_mode: host
+    stop_grace_period: 60s
+    env_file:
+      - ${SECRETS_DIR:?set by deploy.sh}/redis.env
+      - ${SECRETS_DIR:?set by deploy.sh}/internal.env
+    logging:
+      driver: json-file
+      options:
+        tag: provider-nrk
+        max-size: 10m
+        max-file: "3"
+
+  # Each screen's developer panel (v1:sub:developer), from its owner's GitHub, with the token the broker gives it.
+  developer:
+    image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+    command: countdown-provider-developer
+    profiles: [broker-providers]
+    pull_policy: always
+    restart: unless-stopped
+    network_mode: host
+    stop_grace_period: 60s
+    env_file:
+      - ${SECRETS_DIR:?set by deploy.sh}/redis.env
+      - ${SECRETS_DIR:?set by deploy.sh}/internal.env
+    logging:
+      driver: json-file
+      options:
+        tag: provider-developer
+        max-size: 10m
+        max-file: "3"
+
+  # Each screen's parcels (v1:sub:parcel), from its owner's Parcel account, with the API key the broker gives it.
+  parcel:
+    image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+    command: countdown-provider-parcel
+    profiles: [broker-providers]
+    pull_policy: always
+    restart: unless-stopped
+    network_mode: host
+    stop_grace_period: 60s
+    env_file:
+      - ${SECRETS_DIR:?set by deploy.sh}/redis.env
+      - ${SECRETS_DIR:?set by deploy.sh}/internal.env
+    logging:
+      driver: json-file
+      options:
+        tag: provider-parcel
+        max-size: 10m
+        max-file: "3"
+
+  # What each screen's Spotify and Apple Music are playing (v1:sub:spotify), with the tokens the broker gives it.
+  music:
+    image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+    command: countdown-provider-music
+    profiles: [broker-providers]
+    pull_policy: always
+    restart: unless-stopped
+    network_mode: host
+    stop_grace_period: 60s
+    env_file:
+      - ${SECRETS_DIR:?set by deploy.sh}/redis.env
+      - ${SECRETS_DIR:?set by deploy.sh}/internal.env
+    logging:
+      driver: json-file
+      options:
+        tag: provider-music
         max-size: 10m
         max-file: "3"
