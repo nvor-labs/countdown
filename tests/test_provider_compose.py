@@ -16,7 +16,7 @@ ROOT = Path(__file__).parent.parent
 DEPLOY = ROOT / "renderer" / "deploy"
 COMPOSE = DEPLOY / "docker-compose.providers.yml"
 PYPROJECT = ROOT / "providers" / "pyproject.toml"
-IMAGE = "ghcr.io/nvorkinn/countdown-providers:"
+IMAGE = "ghcr.io/nvor-labs/countdown-providers:"
 
 # The services that ask the broker's internal API, each named for its package (countdown_providers.<name>).
 BROKER_PROVIDERS = {"glow", "nrk", "developer", "parcel", "music"}

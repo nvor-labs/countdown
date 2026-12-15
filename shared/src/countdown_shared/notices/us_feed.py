@@ -21,7 +21,7 @@ NWS_ALERTS_URL = "https://api.weather.gov/alerts/active"
 # api.weather.gov refuses requests that don't say who's asking (https://www.weather.gov/documentation/services-web-api).
 # A generic client name and where it's from, as for MET Norway: no one's email.
 NWS_HEADERS = {
-    "User-Agent": "countdown https://github.com/nvorkinn/countdown",
+    "User-Agent": "countdown https://github.com/nvor-labs/countdown",
     "Accept": "application/geo+json",
 }
 # The country Postcode.country names for a US ZIP code.

@@ -1,13 +1,13 @@
 # countdown
 
-[![codecov](https://codecov.io/gh/nvorkinn/countdown/graph/badge.svg)](https://codecov.io/gh/nvorkinn/countdown)
+[![codecov](https://codecov.io/gh/nvor-labs/countdown/graph/badge.svg)](https://codecov.io/gh/nvor-labs/countdown)
 
 The Python code that draws the 7.5" e-paper dashboard: TfL and Entur departures, weather, a notice board, Glowmarkt
-energy use, Spotify and a developer panel, all configured through [countdown-server](https://github.com/nvorkinn/countdown-server).
+energy use, Spotify and a developer panel, all configured through [countdown-server](https://github.com/nvor-labs/countdown-server).
 ESP32 screens fetch the frames from the broker; nothing here talks to a screen or to the broker.
 
 This repository and countdown-server share only Redis. For the whole system (who calls whom, which secret exists when) see
-countdown-server's [How the pieces fit together](https://github.com/nvorkinn/countdown-server/blob/main/docs/architecture.md).
+countdown-server's [How the pieces fit together](https://github.com/nvor-labs/countdown-server/blob/main/docs/architecture.md).
 
 ## Packages
 
@@ -18,7 +18,7 @@ A uv workspace; `uv sync` installs everything editable.
   [How rendering works](docs/stateless-renderers.md).
 - `providers/` (`countdown-providers`): one process per API, fetching what screens subscribe to into the store; see
   [its README](providers/README.md). `providers/bikes/` is the one in Go, a module of its own outside the workspace.
-- `api/`: the [countdown-api](https://github.com/nvorkinn/countdown-api#readme) submodule, the store contract.
+- `api/`: the [countdown-api](https://github.com/nvor-labs/countdown-api#readme) submodule, the store contract.
 
 Running them is in [`renderer/deploy/`](renderer/deploy/).
 
@@ -72,7 +72,7 @@ server always sends the whole frame.
 `shared/src/countdown_shared/locale/<language>.po`; an untranslated text stays English. After adding or changing a text,
 run `sh dev/update_translations.sh` from the repository root. Dates go through Babel (`i18n.format_date`). The
 exception is what a touchscreen's app says too (the notice board's bus tags, Met Office warnings and bank holidays):
-those strings are [countdown-api's messages](https://github.com/nvorkinn/countdown-api#readme), ICU MessageFormat by
+those strings are [countdown-api's messages](https://github.com/nvor-labs/countdown-api#readme), ICU MessageFormat by
 id in each language, which the renderer formats with ICU (`notices/messages.py`, `say()`); change one there, not in
 the `.po`. A Norwegian postcode (`notice_board.country` is `NO`) gets Norway's notices: public holidays are worked out
 here and the rest comes from the store.
@@ -80,7 +80,7 @@ here and the rest comes from the store.
 ## The store contract
 
 The keys, models, fixtures and the enqueue script both repositories use are
-[countdown-api](https://github.com/nvorkinn/countdown-api#readme): its README lists every key. `store/keys.py`
+[countdown-api](https://github.com/nvor-labs/countdown-api#readme): its README lists every key. `store/keys.py`
 re-exports them beside the keys only this repository uses, and `tests/test_store_contract.py` round-trips this side's
 readers and writers through the shared fixtures. The broker may add fields (ignored), but a value outside what the
 contract lists is invalid and fails the render.
@@ -150,7 +150,7 @@ The host's Fluent Bit ships the containers' logs to VictoriaLogs, naming each st
 ## Releasing and promoting
 
 Two environments, each one host (dev is the home server, `nikolai-server`, reachable over Tailscale only; production is
-a public host) running [countdown-server](https://github.com/nvorkinn/countdown-server)'s stack (with
+a public host) running [countdown-server](https://github.com/nvor-labs/countdown-server)'s stack (with
 the Redis this repository's render pool and providers use) and this repository's containers: **dev** and
 **prod**. A tag is built once and the same tag is promoted.
 
@@ -177,7 +177,7 @@ Settings > Environments:
 | `approve-prod` | required reviewers (you) | `main` | none | none |
 
 - dev also has the variables `TAILSCALE_CLIENT_ID` and `TAILSCALE_AUDIENCE` (a Tailscale federated identity for GitHub
-  Actions OIDC, subject `repo:nvorkinn/countdown:environment:dev`, allowed to tag nodes `tag:ci`; no secret), and `DEPLOY_HOST` is its tailnet name (`nikolai-server.tail7c722e.ts.net`, user `ansible`). The deploy
+  Actions OIDC, subject `repo:nvor-labs/countdown:environment:dev`, allowed to tag nodes `tag:ci`; no secret), and `DEPLOY_HOST` is its tailnet name (`nikolai-server.tail7c722e.ts.net`, user `ansible`). The deploy
   joins the tailnet first when the client id variable is non-empty; production has neither, so it connects directly. The tailnet's
   ACL must let `tag:ci` reach the host on port 22. `ORACLE_SSH_TOKEN` keeps its name from when dev ran on Oracle.
 - `DEPLOY_*` and `ORACLE_SSH_TOKEN` are the host's, as for countdown-server; `DEPLOY_SSH_KNOWN_HOSTS` holds its host key.

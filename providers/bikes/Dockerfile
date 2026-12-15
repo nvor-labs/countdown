@@ -14,7 +14,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/countdown-provider
 # The CA certificates its HTTPS fetches need, and nothing else.
 FROM gcr.io/distroless/static-debian13:nonroot
 
-LABEL org.opencontainers.image.source="https://github.com/nvorkinn/countdown"
+LABEL org.opencontainers.image.source="https://github.com/nvor-labs/countdown"
 LABEL org.opencontainers.image.description="countdown's bike-share provider: GBFS feeds into the shared Redis store"
 
 COPY --from=build /out/countdown-provider-bikes /usr/local/bin/countdown-provider-bikes

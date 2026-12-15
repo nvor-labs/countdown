@@ -65,7 +65,7 @@ jobs:
           DISPATCHED_SHA: ${{ github.event.client_payload.sha }}
           SUBMODULE: api
           BRANCH: chore/bump-countdown-api
-          UPSTREAM: nvorkinn/countdown-api
+          UPSTREAM: nvor-labs/countdown-api
         run: |
           set -euo pipefail
           if [ -z "$GH_TOKEN" ]; then

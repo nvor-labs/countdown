@@ -4,7 +4,7 @@
 ARG UV_PYTHON
 FROM python:${UV_PYTHON}-slim
 
-LABEL org.opencontainers.image.source="https://github.com/nvorkinn/countdown"
+LABEL org.opencontainers.image.source="https://github.com/nvor-labs/countdown"
 LABEL org.opencontainers.image.description="countdown providers: fetch each API's data into the shared Redis store"
 
 # Debian's security fixes the base image hasn't been rebuilt on yet (OpenSSL's and libzstd1's, so far).

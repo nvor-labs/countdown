@@ -9,8 +9,8 @@ rendering works: [How rendering works](../../docs/stateless-renderers.md).
 
 ## The images
 
-Every release builds `ghcr.io/nvorkinn/countdown-renderer` (the pool) and `ghcr.io/nvorkinn/countdown-providers` from
-that release's wheels, tagged `<tag>` and `latest`, and `ghcr.io/nvorkinn/countdown-provider-bikes` (Go,
+Every release builds `ghcr.io/nvor-labs/countdown-renderer` (the pool) and `ghcr.io/nvor-labs/countdown-providers` from
+that release's wheels, tagged `<tag>` and `latest`, and `ghcr.io/nvor-labs/countdown-provider-bikes` (Go,
 `providers/bikes/Dockerfile`), tagged `<tag>`. The renderer image's entrypoint is `countdown-render-worker`; the
 ticker overrides it with `countdown-render-ticker`. It keeps nothing: no identity, no volume. To build one locally,
 from the repository root:

@@ -2,8 +2,8 @@
 
 A render runs to completion and keeps nothing: read Redis, build the frame, write it, done. A small pool of warm
 workers renders a screen whenever a job for it arrives on a Redis queue. Services share only Redis; the keys are
-documented in [countdown-api](https://github.com/nvorkinn/countdown-api#readme), and the broker's side (serving frames,
-pacing) in [countdown-server](https://github.com/nvorkinn/countdown-server#readme).
+documented in [countdown-api](https://github.com/nvor-labs/countdown-api#readme), and the broker's side (serving frames,
+pacing) in [countdown-server](https://github.com/nvor-labs/countdown-server#readme).
 
 ## Who renders
 

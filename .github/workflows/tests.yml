@@ -107,7 +107,7 @@ jobs:
         id: image
         env:
           INPUTS_HASH: ${{ hashFiles('dev/snapshots.Dockerfile', 'uv.lock', 'pyproject.toml', 'api/pyproject.toml', 'shared/pyproject.toml', 'renderer/pyproject.toml', 'providers/pyproject.toml') }}
-        run: echo "ref=ghcr.io/nvorkinn/countdown-snapshots:${INPUTS_HASH:0:16}" >> "$GITHUB_OUTPUT"
+        run: echo "ref=ghcr.io/nvor-labs/countdown-snapshots:${INPUTS_HASH:0:16}" >> "$GITHUB_OUTPUT"
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -254,7 +254,7 @@ jobs:
           echo INTERNAL_API_TOKEN= > "$secrets/internal.env"
           services="$(COUNTDOWN_RENDERER_VERSION=ci SECRETS_DIR="$secrets" \
             docker compose -f renderer/deploy/docker-compose.renderer.yml config --format json \
-            | jq -c '.services | to_entries[] | select(.value.image | startswith("ghcr.io/nvorkinn/countdown-renderer:"))
+            | jq -c '.services | to_entries[] | select(.value.image | startswith("ghcr.io/nvor-labs/countdown-renderer:"))
                      | select(.value.entrypoint != null)')"
           names=()
           while read -r service; do
@@ -358,7 +358,7 @@ jobs:
           # (those listing internal.env) run with an empty INTERNAL_API_TOKEN, as above: each warns and keeps going.
           services="$(COUNTDOWN_RENDERER_VERSION=ci SECRETS_DIR="$secrets" COMPOSE_PROFILES=dev \
             docker compose -f renderer/deploy/docker-compose.providers.yml config --format json \
-            | jq -c '.services | to_entries[] | select(.value.image | startswith("ghcr.io/nvorkinn/countdown-providers:"))')"
+            | jq -c '.services | to_entries[] | select(.value.image | startswith("ghcr.io/nvor-labs/countdown-providers:"))')"
           test -n "$services"
           names=()
           while read -r service; do
