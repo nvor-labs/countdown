@@ -2,8 +2,9 @@
 
 import os
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+from redis import Redis as SyncRedis
 from redis.asyncio import Redis
 
 from countdown_providers.broker import DEFAULT_URL as DEFAULT_BROKER_INTERNAL_URL
@@ -15,6 +16,8 @@ if TYPE_CHECKING:
 
 # Redis runs on the providers' host (deployed by countdown-server), so host networking reaches it here.
 DEFAULT_REDIS_URL = "redis://127.0.0.1:6379/0"
+# Seconds for a synchronous client (Settings.sync_redis) to connect, and to wait for an answer.
+SYNC_REDIS_TIMEOUT_S = 5
 
 
 @dataclass(frozen=True)
@@ -52,6 +55,24 @@ class Settings:
         if self.redis_password:
             return Redis.from_url(self.redis_url, decode_responses=decode_responses, password=self.redis_password)
         return Redis.from_url(self.redis_url, decode_responses=decode_responses)
+
+    def sync_redis(self) -> SyncRedis:
+        """Make a synchronous client to the same Redis, which decodes, as the runner's does, and times out.
+
+        For a provider whose cycle runs in a worker thread and reads and writes the store from there with redis-py's
+        own calls (the developer, parcel and music providers): the runner's client is asynchronous. It connects on
+        first use, so this never fails for an unreachable Redis; it waits SYNC_REDIS_TIMEOUT_S to connect and for each
+        answer.
+        """
+        options: dict[str, Any] = {
+            "decode_responses": True,
+            "socket_timeout": SYNC_REDIS_TIMEOUT_S,
+            "socket_connect_timeout": SYNC_REDIS_TIMEOUT_S,
+        }
+        # Only pass the password if there is one: password=None would override one in the URL.
+        if self.redis_password:
+            options["password"] = self.redis_password
+        return SyncRedis.from_url(self.redis_url, **options)
 
     def broker(self) -> InternalClient:
         """Make a client for the broker's internal API. Nothing is sent until a call, so this never fails.

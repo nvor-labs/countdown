@@ -22,9 +22,7 @@ import requests
 from countdown_api import fixtures, internal
 from countdown_api import models as api_models
 from countdown_providers.broker import InternalApiError, InternalClient
-from countdown_providers.config import Settings
 from countdown_providers.developer import main as developer
-from countdown_providers.developer import render_jobs, sync_redis
 from countdown_providers.developer.main import (
     BURST_INTERVAL_S,
     IDLE_INTERVAL_S,
@@ -36,7 +34,7 @@ from countdown_providers.developer.main import (
 )
 from countdown_providers.runner import ProviderRunner
 from countdown_providers.sharding import Shard
-from countdown_shared.store import keys
+from countdown_shared.store import keys, render_queue
 from countdown_shared.store.developer import StoredDeveloper
 
 FIXTURE = fixtures.load("developer.json")
@@ -286,7 +284,7 @@ def test_a_job_that_cant_be_queued_is_logged_by_type_and_the_cycle_goes_on(provi
     script = Mock(side_effect=redis.ConnectionError(keys.render_queued(first)))
     failing = patch.object(sync_store, "register_script", return_value=script)
 
-    with failing, patch.object(render_jobs, "logger") as logger:
+    with failing, patch.object(render_queue, "logger") as logger:
         _run(provider)
 
     for device_id in (first, second):
@@ -725,23 +723,6 @@ def test_main_gives_the_provider_the_broker_and_the_token(monkeypatch, caplog):
     assert provider.client.base_url == "http://127.0.0.1:5999"
     assert "internal-token" not in caplog.text
     assert caplog.text == ""
-
-
-def test_the_providers_own_client_is_to_the_runners_redis_and_decodes():
-    settings = Settings(redis_url="redis://redis.example:6380/2", redis_password="redis-secret")
-
-    kwargs = sync_redis.connect(settings).connection_pool.connection_kwargs
-
-    assert (kwargs["host"], kwargs["port"], kwargs["db"]) == ("redis.example", 6380, 2)
-    assert kwargs["password"] == "redis-secret"
-    assert kwargs["decode_responses"] is True
-    assert kwargs["socket_timeout"] == kwargs["socket_connect_timeout"] == sync_redis.SOCKET_TIMEOUT_S
-
-
-def test_without_a_password_the_urls_own_is_kept():
-    settings = Settings(redis_url="redis://:url-secret@redis.example:6379/0")
-
-    assert sync_redis.connect(settings).connection_pool.connection_kwargs["password"] == "url-secret"
 
 
 # The store contract's internal API (countdown_api.internal): its path, and its examples of the broker's answers.

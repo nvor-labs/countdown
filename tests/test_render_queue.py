@@ -132,6 +132,42 @@ def test_enqueue_all_queues_each_screen_not_queued_already(pooled):
     assert pooled.lrange(keys.RENDER_JOBS, 0, -1) == [OTHER, DEVICE]  # first in, first out
 
 
+def test_enqueue_pooled_queues_only_the_screens_the_pool_renders(pooled):
+    assert render_queue.enqueue_pooled(pooled, [DEVICE, OTHER]) == 1
+    assert render_queue.enqueue_pooled(pooled, [DEVICE]) == 0  # queued already
+    assert render_queue.enqueue_pooled(pooled, [OTHER]) == 0
+    assert render_queue.enqueue_pooled(pooled, []) == 0
+    # A screen the pool doesn't render gets nothing written: nothing would take its job off the list.
+    assert pooled.lrange(keys.RENDER_JOBS, 0, -1) == [DEVICE]
+    assert not pooled.exists(keys.render_queued(OTHER))
+
+
+def test_enqueue_pooled_logs_a_redis_that_cant_be_asked_by_its_type_and_doesnt_raise(caplog):
+    down = fakeredis.FakeServer()
+    down.connected = False
+
+    assert render_queue.enqueue_pooled(fakeredis.FakeRedis(server=down), [DEVICE]) == 0
+    assert render_queue.enqueue_pooled(fakeredis.FakeRedis(server=down), []) == 0
+
+    assert "Couldn't queue 1 render jobs (ConnectionError)" in caplog.text
+
+
+def test_enqueue_pooled_never_logs_a_failed_commands_text(pooled, monkeypatch):
+    # A failed command's text quotes its keys, so the device id; only the error's type is logged.
+    def script(*_args, **_kwargs):
+        raise redis.ConnectionError(keys.render_queued(DEVICE))
+
+    monkeypatch.setattr(pooled, "register_script", lambda _source: script)
+    warnings = []
+    monkeypatch.setattr(render_queue.logger, "warning", lambda *args: warnings.append(args))
+
+    assert render_queue.enqueue_pooled(pooled, [DEVICE]) == 0
+
+    [args] = warnings
+    assert "ConnectionError" in args
+    assert DEVICE not in repr(args)
+
+
 def test_a_claim_takes_the_lease_and_says_how_long_the_job_waited(pooled):
     render_queue.enqueue(pooled, DEVICE)
     time.sleep(0.02)

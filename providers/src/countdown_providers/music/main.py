@@ -3,7 +3,8 @@
 Moved here from countdown-server (its broker/providers/music.py), writing the same keys, values and TTLs, so a screen
 can't tell which wrote them: the player (`v1:spotify:<device id>`, StoredPlayer), the top lists
 (`v1:spotify-top:<device id>`, StoredTop), the playing tracks' covers (`v1:art:<sha1 of the URL>`, album_art.py) and,
-while Spotify plays, the pace (`v1:pace:spotify:<device id>`) and a render of the screen (render_jobs.py).
+while Spotify plays, the pace (`v1:pace:spotify:<device id>`) and a render of the screen (store.render_queue's
+enqueue_pooled).
 
 It reads nothing of the broker's database: the broker's internal API (countdown-server's routes/internal/music.py,
 through broker.InternalClient) gives it the screens to fetch, a Spotify access token for each (the broker refreshes it;
@@ -51,21 +52,22 @@ from datetime import UTC, datetime
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
-import redis
 import requests
 from redis.exceptions import RedisError
 
 from countdown_api import keys as store_keys
 from countdown_providers.broker import InternalApiError
 from countdown_providers.config import Settings
-from countdown_providers.music import apple_music_api, render_jobs, spotify_api
+from countdown_providers.music import apple_music_api, spotify_api
 from countdown_providers.music.album_art import AlbumArt, art_urls
 from countdown_providers.runner import serve
 from countdown_shared.core.log_format import configure_logging, error_reason, without_text
+from countdown_shared.store import render_queue
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
+    import redis
     from pydantic import BaseModel
 
     from countdown_providers.broker import InternalClient
@@ -96,8 +98,6 @@ TOP_LIMIT = 5
 TOP_TYPES = ("tracks", "artists")
 # More than a shard ever has: every subscribed device is one batch, so a cycle asks for the targets once.
 ONE_BATCH = 1_000_000
-# The sync client's timeouts, in seconds, as countdown-server's providers had: a cycle never hangs on Redis.
-REDIS_TIMEOUT_S = 5
 
 SPOTIFY = "spotify"
 APPLE_MUSIC = "apple_music"
@@ -582,7 +582,7 @@ class MusicProvider:
         bursting = playing or device_id in self._playing
         (self._playing.add if playing else self._playing.discard)(device_id)
         if bursting:
-            render_jobs.enqueue(self.store, [device_id])
+            render_queue.enqueue_pooled(self.store, [device_id])
 
     @staticmethod
     def _write_pace(pipe: redis.client.Pipeline, device_id: str, *, playing: bool) -> None:
@@ -636,22 +636,6 @@ class MusicProvider:
             return None
 
 
-def sync_redis(settings: Settings) -> redis.Redis:
-    """Return a synchronous client for the store, from the same settings as the runner's (REDIS_URL, REDIS_PASSWORD).
-
-    It connects on first use, so this never fails for an unreachable Redis.
-    """
-    options: dict[str, Any] = {
-        "decode_responses": True,
-        "socket_timeout": REDIS_TIMEOUT_S,
-        "socket_connect_timeout": REDIS_TIMEOUT_S,
-    }
-    # Only pass the password if there is one: password=None would override one in the URL.
-    if settings.redis_password:
-        options["password"] = settings.redis_password
-    return redis.Redis.from_url(settings.redis_url, **options)
-
-
 def main() -> None:
     """Run the `countdown-provider-music` console script."""
     configure_logging()
@@ -661,7 +645,7 @@ def main() -> None:
         # It still starts (the image's smoke test runs every provider without one); every cycle then says why it
         # wrote nothing.
         logger.warning("No INTERNAL_API_TOKEN: the broker can't be asked for the screens, so no music is written")
-    store = sync_redis(settings)
+    store = settings.sync_redis()
     try:
         asyncio.run(serve(MusicProvider(client, store), settings))
     finally:

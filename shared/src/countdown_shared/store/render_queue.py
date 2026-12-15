@@ -32,20 +32,29 @@ next tick fills it again.
 
 The times in the flags are Redis's own (TIME), so a job's wait (Claimed.waited_s) doesn't depend on whose clock queued
 it.
+
+A provider whose data just changed (the developer, parcel and music providers) asks for a render with
+enqueue_pooled: only for the screens the pool renders, and never raising, as such a job is only a hint.
 """
 
+import logging
 import secrets
 from dataclasses import dataclass
 from enum import StrEnum, auto
 from typing import TYPE_CHECKING
 
+from redis import RedisError
+
 from countdown_api import scripts
+from countdown_shared.core.log_format import error_reason
 from countdown_shared.store import keys
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
     import redis
+
+logger = logging.getLogger(__name__)
 
 # The lease on a render in flight: longer than the worker's deadline for one render (20 s), so a render that's still
 # going always holds it, and short enough that a worker that died frees its screen well before the next tick but one.
@@ -145,6 +154,32 @@ def enqueue_all(client: redis.Redis, device_ids: Iterable[str]) -> int:
         for device_id in device_ids:
             script(keys=[keys.render_queued(device_id), keys.RENDER_JOBS], args=[device_id, QUEUED_TTL_MS], client=pipe)
         return sum(bool(queued) for queued in pipe.execute())
+
+
+def enqueue_pooled(client: redis.Redis, device_ids: Iterable[str]) -> int:
+    """Queue a render of each screen the pool renders and that isn't queued already; return how many this queued.
+
+    For a provider asking for a render now, after writing a screen's new data, rather than at the next minute's tick.
+    Unlike enqueue_all, only the screens in `v1:render:screens` are queued (read first, so two round trips): the pool's
+    worker would drop a job for any other, and with no pool running nothing would take jobs off the list, which has no
+    TTL. A job is only ever a hint: a Redis that can't be asked is logged by the error's type (never a failed
+    command's text, which quotes its keys and values) and counts as none queued, never raised; the tick draws the
+    screen anyway.
+    """
+    device_ids = list(device_ids)
+    if not device_ids:
+        return 0
+    try:
+        slugs = client.hmget(keys.RENDER_SCREENS, device_ids)
+        pooled = [device_id for device_id, slug in zip(device_ids, slugs, strict=True) if slug]
+        if not pooled:
+            return 0
+        return enqueue_all(client, pooled)
+    except RedisError as error:
+        logger.warning(
+            "Couldn't queue %d render jobs (%s); the next tick draws them", len(device_ids), error_reason(error)
+        )
+        return 0
 
 
 def next_job(client: redis.Redis, timeout_s: int) -> str | None:

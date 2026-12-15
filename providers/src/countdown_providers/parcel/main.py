@@ -21,7 +21,8 @@ starts, is a tick's.
 
 A 401 writes `invalid_key` and stops asking that key until the next nudge; a 429 writes `rate_limited` and leaves the
 key alone until Parcel says (or BACKOFF_S). Any other failure only loses that device's poll: its parcels expire if it
-keeps failing. When a device's parcels change, its screen is queued for a render (render_jobs), after the write.
+keeps failing. When a device's parcels change, its screen is queued for a render (store.render_queue.enqueue_pooled),
+after the write.
 
 Parcel's answer has no "delivered" list in the active view, so a parcel that was there last time and now isn't (or now
 says delivered) is kept as delivered for the screen's parcels_kept_hours, so the screen can show that it arrived. The
@@ -56,11 +57,10 @@ from countdown_api import keys as api_keys
 from countdown_api import models as store_models
 from countdown_providers.broker import InternalApiError
 from countdown_providers.config import Settings
-from countdown_providers.developer import render_jobs, sync_redis
 from countdown_providers.parcel import client as parcel_client
 from countdown_providers.runner import serve
 from countdown_shared.core.log_format import configure_logging, error_reason
-from countdown_shared.store import keys
+from countdown_shared.store import keys, render_queue
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -455,7 +455,7 @@ class ParcelProvider:
             pipe.execute()
         if old is None or _statuses(old) != _statuses(parcels):
             # After the write, so the render reads the new data. Never raises: the tick draws the screen anyway.
-            render_jobs.enqueue(self.store, [want.device_id])
+            render_queue.enqueue_pooled(self.store, [want.device_id])
         return 2
 
     def _deliveries_for(self, api_key: str, now: float, *, fresh: bool) -> list[dict[str, Any]]:
@@ -503,7 +503,7 @@ def main() -> None:
     session = requests.Session()
     provider = ParcelProvider(
         client,
-        sync_redis.connect(settings),
+        settings.sync_redis(),
         deliveries=functools.partial(parcel_client.deliveries, session=session),
         carrier_names=functools.partial(parcel_client.carrier_names, session=session),
     )

@@ -11,8 +11,8 @@ behind a deploy, say) is skipped: what's published is left as it is until the ne
 While the panel shows a release (running, or finished within github.SHOWN_AFTER), its jobs change by the minute, so the
 provider polls every BURST_INTERVAL_S (interval_s, which the runner reads before each wait), asks for the screen to
 refresh as fast with `v1:pace:developer:<device id>`, and queues a render of the screen after each write
-(render_jobs), plus one more on the cycle that finds the release gone. Otherwise the pace key is deleted and the
-minute's tick draws the screen.
+(store.render_queue.enqueue_pooled), plus one more on the cycle that finds the release gone. Otherwise the pace key is
+deleted and the minute's tick draws the screen.
 
 A device whose token GitHub rate-limits isn't polled again until GitHub says (github.rate_limit_wait), and its keys are
 left as they are meanwhile.
@@ -42,10 +42,10 @@ import requests
 from countdown_api import internal
 from countdown_providers.broker import InternalApiError
 from countdown_providers.config import Settings
-from countdown_providers.developer import ai_plans, github, render_jobs, sync_redis
+from countdown_providers.developer import ai_plans, github
 from countdown_providers.runner import serve
 from countdown_shared.core.log_format import configure_logging, error_reason
-from countdown_shared.store import keys
+from countdown_shared.store import keys, render_queue
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -219,7 +219,7 @@ class DeveloperProvider:
             pipe.execute()
         if bursting:
             # After the write, so the render reads the new data. Never raises: the tick draws the screen anyway.
-            render_jobs.enqueue(self.store, [want.device_id])
+            render_queue.enqueue_pooled(self.store, [want.device_id])
         return 1 + running
 
 
@@ -231,7 +231,7 @@ def main() -> None:
     if not client.has_token:
         # It still starts (the image's smoke test runs it so): each cycle logs that the broker can't be asked.
         logger.warning("No INTERNAL_API_TOKEN: the broker can't be asked which devices to poll, so nothing is written")
-    asyncio.run(serve(DeveloperProvider(client, sync_redis.connect(settings)), settings))
+    asyncio.run(serve(DeveloperProvider(client, settings.sync_redis()), settings))
 
 
 if __name__ == "__main__":
