@@ -47,10 +47,6 @@ Services only dev runs go in the compose profile `dev` (none at the moment):
 `deploy.yml` passes the environment's name as `COUNTDOWN_ENVIRONMENT`, and `deploy.sh` turns the profile on only when
 that is `dev`. Nothing to set up: production's deploy, and one run by hand without it, never starts them.
 
-The providers moved from countdown-server (`glow`, `nrk`, `developer`, `parcel` and `music`) are in a second profile,
-`broker-providers`, which no deploy turns on, in any environment; see
-[their section](#the-brokers-providers-profile).
-
 To roll back, promote an older tag. To redeploy a release to dev, re-run its deploy job from the Actions tab.
 
 Set up once in the repo's settings (see also the [README](../../../README.md#one-time-github-setup)):
@@ -81,8 +77,8 @@ Set up once in the repo's settings (see also the [README](../../../README.md#one
 ## Providers
 
 One service per provider: `tfl`, `tfl-notices`, `entur`, `entur-situations`, `weather`, `met-office`,
-`bank-holidays`, `floods`, `metalerts`, `mta`, `lametro`, `nws`, `bins`, `locations`, `background` and `bikes`
-(and, not yet running, `glow`, `nrk`, `developer`, `parcel` and `music`: see below). The pool reads what they write, so
+`bank-holidays`, `floods`, `metalerts`, `mta`, `lametro`, `nws`, `bins`, `locations`, `background` and `bikes`, and
+`glow`, `nrk`, `developer`, `parcel` and `music`, which ask the broker (see below). The pool reads what they write, so
 a panel has nothing to draw until its provider has written.
 Providers fetch as they start, so that takes seconds. See [the providers](../../providers/README.md) for what each
 writes and how to check.
@@ -102,32 +98,31 @@ on the host that the broker answers (401 without the token, 503 if its own token
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:5001/internal/providers/glow/targets
 ```
 
-## The broker's providers profile
+## The broker's providers
 
 `glow`, `nrk`, `developer`, `parcel` and `music` are the providers moved from countdown-server. They ask the broker's
 internal API (above), so each lists `internal.env` beside `redis.env`, and no other service does. They write the same
-keys as countdown-server's own copies (`glow-provider`, `nrk-provider`, `developer-provider`, `parcel-provider` and
-`spotify-provider`), which still run, so they're in the compose profile `broker-providers`, which is off: compose
-leaves a service in a profile out unless the profile is turned on (`COMPOSE_PROFILES` or `--profile`), and `deploy.sh`
-sets `COMPOSE_PROFILES` to `dev` on dev and unsets it everywhere else, so no deploy pulls, starts or waits on them.
-Nothing else in the deploy changes: they use the providers' image, which the deploy pulls and prunes anyway, and
-declare no volumes. `tests/test_provider_compose.py` checks that neither `deploy.sh` nor `deploy.yml` names the
-profile. The image's smoke test (`tests.yml`) turns it on, so their console scripts are tested in every PR.
+keys, values and TTLs as countdown-server's own copies (`glow-provider`, `nrk-provider`, `developer-provider`,
+`parcel-provider` and `spotify-provider`), which countdown-server removed in the same release window as these were
+turned on. Like the other providers they're in no compose profile, so every deploy pulls, starts and waits on them;
+`tests/test_provider_compose.py` checks that, and the image's smoke test (`tests.yml`) runs their console scripts in
+every PR.
+
+They need countdown-server v3.139.0 or later on the same host: it serves the internal API on `127.0.0.1:5001` and lists
+the screens that show only Apple Music in `v1:sub:spotify`, which `music` reads.
 
 Each gets `stop_grace_period: 60s`: SIGTERM lets the batch in progress finish, and each runs its whole shard as one
 batch, making several requests per device that may each take up to 10 s.
 
-The cutover turns them on, in one PR, released in the same window as countdown-server's PR that removes its copies:
+While both countdown-server's copies and these run, each device is fetched twice, which the APIs' limits allow (two
+copies asking Parcel about three times an hour each stay under its 20 per key); while neither does, the keys lapse
+(Spotify's within 3 minutes). So when changing which side runs them, deploy the side that starts them first. To check
+on the host that they're fetching:
 
-1. Take `profiles: [broker-providers]` out of the five services in `docker-compose.providers.yml`, and its comment.
-2. In `tests/test_provider_compose.py`, require that the five have no profile (only `dev` services may have one), and
-   drop the deploy check, which then has nothing to guard.
-3. In `tests.yml`'s smoke test, set `COMPOSE_PROFILES` back to `dev`.
-4. Update this section and the providers' README, which say they're off.
-
-The deploy starts them the next time it runs, and `--wait` fails it if one won't stay up. While both copies run, each
-device is fetched twice, which the APIs' limits allow (two copies asking Parcel about three times an hour each stay
-under its 20 per key); while neither does, the keys lapse (Spotify's within 3 minutes), so deploy this side first.
+```sh
+docker logs --tail 20 providers-music-1   # and -glow-1, -nrk-1, -developer-1, -parcel-1
+docker exec redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -h 127.0.0.1 --scan --pattern "v1:spotify:*"'
+```
 
 ## Checking on the host
 

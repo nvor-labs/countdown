@@ -5,8 +5,7 @@ name: providers
 services:
   # The providers (see ../../providers/README.md): one per API, all but bikes from the one image, each picking its
   # provider by `command`. They fetch what the broker's subscriptions in Redis ask for and write it back there, on the
-  # host's Redis (host networking). Every deploy starts and upgrades them (all but those in the `broker-providers`
-  # profile, at the end, which no deploy turns on yet); REDIS_PASSWORD (redis.env, and TFL_APP_KEY in
+  # host's Redis (host networking). Every deploy starts and upgrades them; REDIS_PASSWORD (redis.env, and TFL_APP_KEY in
   # tfl.env for the TfL providers, OPENAI_API_KEY in openai.env for the backgrounds) is in the secrets files the deploy
   # fetched from OpenBao (secrets-map.json), and a missing one fails the deploy rather than start them unauthenticated.
   # A provider that asks the broker's internal API (countdown_providers/broker.py) lists internal.env too
@@ -289,17 +288,15 @@ services:
         max-file: "3"
 
   # The providers moved from countdown-server, which ask the broker's internal API (internal.env, INTERNAL_API_TOKEN)
-  # for what only it has: a device's tokens or a household's accounts. They write the same keys countdown-server's own
-  # copies do, so the two mustn't run at once: they're in the profile `broker-providers`, which deploy.sh never turns
-  # on, so no deploy starts them. The cutover takes the profile out, in the same release window as countdown-server
-  # removes its copies (see README.md). Each runs its whole shard as one batch, which SIGTERM lets finish (a cycle
-  # makes several requests per device, each allowed 10 s), so each gets longer than the default 10 s when stopped.
+  # for what only it has: a device's tokens or a household's accounts. They write the same keys, values and TTLs
+  # countdown-server's own copies did; its release in the same window as this one's removes those, and a short overlap
+  # only fetches each device twice (see README.md). Each runs its whole shard as one batch, which SIGTERM lets finish (a
+  # cycle makes several requests per device, each allowed 10 s), so each gets longer than the default 10 s when stopped.
 
   # Each Glow device's energy readings (v1:sub:glow), from Glowmarkt, with the accounts the broker gives it.
   glow:
     image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-glow
-    profiles: [broker-providers]
     pull_policy: always
     restart: unless-stopped
     network_mode: host
@@ -318,7 +315,6 @@ services:
   nrk:
     image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-nrk
-    profiles: [broker-providers]
     pull_policy: always
     restart: unless-stopped
     network_mode: host
@@ -337,7 +333,6 @@ services:
   developer:
     image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-developer
-    profiles: [broker-providers]
     pull_policy: always
     restart: unless-stopped
     network_mode: host
@@ -356,7 +351,6 @@ services:
   parcel:
     image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-parcel
-    profiles: [broker-providers]
     pull_policy: always
     restart: unless-stopped
     network_mode: host
@@ -375,7 +369,6 @@ services:
   music:
     image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-music
-    profiles: [broker-providers]
     pull_policy: always
     restart: unless-stopped
     network_mode: host
