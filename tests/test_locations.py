@@ -518,7 +518,8 @@ def test_the_board_builds_and_shows_from_the_stored_location_what_it_did_from_it
     assert (board.location and board.location.model_dump()) == case["location"]
     assert [describe(source) for source in board.sources] == case["sources"]
     assert getattr(panel, "message", None) == case["message"]
-    assert ([notice_json(n) for n in panel.notices] if hasattr(panel, "notices") else None) == case["notices"]
+    notices = getattr(panel, "notices", None)
+    assert ([notice_json(n) for n in notices] if notices is not None else None) == case["notices"]
 
 
 def test_the_recorded_board_covers_a_uk_a_norwegian_and_an_unknown_postcode():

@@ -417,7 +417,8 @@ def test_the_headers_squares_fill_the_page_on_screen(page):
 
     left = width / 2 - (2 * (SQUARE + SQUARE_GAP) - SQUARE_GAP) / 2
     middles = [round(left + i * (SQUARE + SQUARE_GAP) + SQUARE / 2) for i in range(2)]
-    filled = [img.getpixel((x, 36 + SQUARE // 2))[3] == 255 for x in middles]
+    alpha = img.getchannel("A")
+    filled = [alpha.getpixel((x, 36 + SQUARE // 2)) == 255 for x in middles]
     assert filled == [i == page for i in range(2)]
 
 

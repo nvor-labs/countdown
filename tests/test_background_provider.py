@@ -414,7 +414,7 @@ def test_the_process_runs_it_on_two_clients_and_starts_without_a_key(monkeypatch
     def fake_redis(self, *, decode_responses=True):
         client = fakeredis.FakeAsyncRedis(decode_responses=decode_responses)
 
-        async def aclose():
+        async def aclose(*_args: object, **_kwargs: object) -> None:
             closed.append(decode_responses)
 
         client.aclose = aclose

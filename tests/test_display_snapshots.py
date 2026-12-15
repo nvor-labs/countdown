@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 import pytest
 import qrcode
 from PIL import Image, ImageChops, ImageDraw
+from test_utils import bbox
 from tfl_factory import tfl_panel
 from weather_factory import forecast_json, make_weather
 
@@ -1299,7 +1300,7 @@ def test_pairing_code_screen_is_drawn_bigger_on_an_hd_screen(size):
     img = _pairing_picture(PairingCodePanel("C4FFEZ", "7218485b654f"), canvas).convert("L")
     assert img.size == size
     # Nothing touches the edge, and it fills the screen as the small screen's picture fills its own.
-    left, top, right, bottom = ImageChops.invert(img).getbbox()
+    left, top, right, bottom = bbox(ImageChops.invert(img))
     assert left > 0
     assert top > 0
     assert right < size[0]

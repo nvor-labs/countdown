@@ -356,7 +356,9 @@ def test_in_brief_has_the_pull_requests_and_the_builds():
         ["3 open PRs, 1 to review", "countdown-server failing"],
     )
     no_github = DeveloperPanel(DEVELOPER_SUMMARY.model_copy(update={"github": None}))
-    heading, lines = developer_section(no_github, 174)
+    section = developer_section(no_github, 174)
+    assert section is not None
+    heading, lines = section
     assert heading == "At the workshop"
     assert " ".join(lines) == "Add a GitHub token on the config page"
 

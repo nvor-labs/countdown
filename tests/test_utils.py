@@ -42,6 +42,20 @@ def put_departures(  # noqa: PLR0913 -- a stop as a provider stores it, every fi
     return stored
 
 
+def bbox(img: Image.Image) -> tuple[int, int, int, int]:
+    """Return the box round what's drawn (`getbbox`), failing the test when nothing is."""
+    box = img.getbbox()
+    assert box is not None, "nothing drawn"
+    return box
+
+
+def darkest(img: Image.Image) -> float:
+    """Return the lowest value in a one-band image (the first of `getextrema`)."""
+    low, _ = img.getextrema()
+    assert not isinstance(low, tuple), "a one-band image"
+    return low
+
+
 def images_equal(img1: Image.Image, img2: Image.Image, threshold: float = 0.0) -> bool:
     """Check whether two images are pixel-identical, or within `threshold` mean normalized difference.
 

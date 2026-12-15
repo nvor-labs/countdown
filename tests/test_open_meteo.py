@@ -16,6 +16,7 @@ def test_the_forecast_asks_for_eight_days_of_what_the_pages_draw():
     assert fetch_forecast(requests.Session(), 51.5, -0.12).current.temperature == 14.2
 
     url = responses.calls[0].request.url
+    assert url is not None
     assert "latitude=51.5" in url
     assert "longitude=-0.12" in url
     query = parse_qs(urlparse(url).query)

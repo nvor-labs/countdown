@@ -42,7 +42,7 @@ from countdown_shared.tfl.models import Postcode
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-    from countdown_api.models import ConfigResponse
+    from countdown_api.models import ConfigResponse, EpaperConfig
 
 # Material Symbols stood in for (conftest), so every frame draws offline too: these are about what's drawn when.
 pytestmark = pytest.mark.usefixtures("symbols_font")
@@ -140,7 +140,7 @@ def reads(store, monkeypatch) -> list[str]:
     return seen
 
 
-def _make_config() -> ConfigResponse:
+def _make_config() -> EpaperConfig:
     # Glowmarkt is off unless the broker switches it on. Passed in, not set afterwards: it's
     # checked when the config is validated.
     return make_config(glowmarkt={"enabled": True})

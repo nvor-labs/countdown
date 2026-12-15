@@ -143,7 +143,9 @@ def board_shows(renderer, monkeypatch) -> dict:
             assert len(nothing.calls) == 0
         shown[postcode] = {
             "message": getattr(panel, "message", None),
-            "notices": [notice_json(n) for n in panel.notices] if hasattr(panel, "notices") else None,
+            "notices": [notice_json(n) for n in notices]
+            if (notices := getattr(panel, "notices", None)) is not None
+            else None,
         }
     return shown
 

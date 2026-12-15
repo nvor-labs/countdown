@@ -290,7 +290,8 @@ class TickStopping(threading.Event):
         self.clock = clock
         self.left = ticks
 
-    def wait(self, timeout=None):
+    def wait(self, timeout: float | None = None) -> bool:
+        assert timeout is not None, "the ticker always waits for its minute"
         self.clock.at += max(timeout - self.clock.early, 0.001)
         if self.left == 0:
             self.set()

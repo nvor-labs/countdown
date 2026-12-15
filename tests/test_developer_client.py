@@ -6,6 +6,7 @@ The store contract's developer.json (countdown_api.fixtures) is the stored value
 import asyncio
 import datetime as dt
 import json
+from typing import Any
 
 import pytest
 import responses
@@ -25,7 +26,7 @@ FIXTURE = fixtures.load("developer.json")
 KEY = keys.developer("a1b2c3d4e5f6")
 BROKER_URL = "https://broker.example.com"
 
-ANSWER = {
+ANSWER: dict[str, Any] = {
     "github": {"login": "nvorkinn", "repos": 9, "open_prs": 3, "review_requests": 1, "failing": ["countdown-server"]},
     "plans": [
         {"name": "Copilot", "plan": "Pro", "renews": "2026-11-01", "used": 280, "limit": 300},
