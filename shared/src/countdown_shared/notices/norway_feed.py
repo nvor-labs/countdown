@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 ADDRESSES_URL = "https://ws.geonorge.no/adresser/v1/sok"
 METALERTS_URL = "https://api.met.no/weatherapi/metalerts/2.0/current.json"
 # api.met.no refuses requests that don't say who's asking (https://api.met.no/doc/TermsOfService).
-MET_HEADERS = {"User-Agent": "countdown https://github.com/nvorkinn/countdown"}
+MET_HEADERS = {"User-Agent": "countdown https://github.com/nvor-labs/countdown"}
 
 
 def lookup_norwegian_postcode(session: requests.Session, postcode: str) -> Postcode | None:

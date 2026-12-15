@@ -5,7 +5,7 @@ shared Redis store, which the render pool reads. Ten screens watching one bus st
 energy, music, podcasts, developer and parcels panels' providers (`glow`, `music`, `nrk`, `developer`, `parcel`) moved
 here from countdown-server, and ask its internal API for what only it has: see
 [the broker's providers](#the-brokers-providers). The keys and their models are the store contract, listed in
-[countdown-api](https://github.com/nvorkinn/countdown-api#readme).
+[countdown-api](https://github.com/nvor-labs/countdown-api#readme).
 
 ## The model
 
@@ -220,9 +220,9 @@ fetches it. Changing `SHARD_COUNT` moves most ids, which is harmless.
 
 ## The image
 
-The Python providers are in one image, `ghcr.io/nvorkinn/countdown-providers:<tag>`, built by each release from its own
+The Python providers are in one image, `ghcr.io/nvor-labs/countdown-providers:<tag>`, built by each release from its own
 wheels and pinned to the release by the deploy. Its default command is the TfL provider; a service picks another with
-`command`. `bikes` has its own, `ghcr.io/nvorkinn/countdown-provider-bikes:<tag>` (`providers/bikes/Dockerfile`), built
+`command`. `bikes` has its own, `ghcr.io/nvor-labs/countdown-provider-bikes:<tag>` (`providers/bikes/Dockerfile`), built
 and pinned the same way. To build them locally, from the repository root:
 
 ```sh

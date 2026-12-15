@@ -8,7 +8,7 @@ services:
   # for every paired device), and a ticker that queues each of those screens every minute. Both from the
   # countdown-renderer image, each with its own entrypoint. Host networking for Redis and the host's Fluent Bit (metrics).
   worker-1: &render-worker
-    image: ghcr.io/nvorkinn/countdown-renderer:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+    image: ghcr.io/nvor-labs/countdown-renderer:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     entrypoint: ["countdown-render-worker"]
     pull_policy: always
     # Also when a render passes its deadline, which ends the worker.
@@ -47,7 +47,7 @@ services:
         max-file: "3"
 
   ticker:
-    image: ghcr.io/nvorkinn/countdown-renderer:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+    image: ghcr.io/nvor-labs/countdown-renderer:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     entrypoint: ["countdown-render-ticker"]
     pull_policy: always
     restart: unless-stopped

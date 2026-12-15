@@ -12,7 +12,7 @@ services:
   # (INTERNAL_API_TOKEN), and reaches the broker on the host's loopback, 127.0.0.1:5001 (BROKER_INTERNAL_URL's
   # default). The deploy fetches internal.env whether or not a service lists it.
   tfl:
-    image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+    image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-tfl
     pull_policy: always
     restart: unless-stopped
@@ -31,7 +31,7 @@ services:
   # TfL's disruptions for the notice boards: the lines and stations at the stops, the roads near the postcodes. A
   # line status's reason is stored with a short form a model made of it, for a touchscreen's row.
   tfl-notices:
-    image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+    image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-tfl-notices
     pull_policy: always
     restart: unless-stopped
@@ -51,7 +51,7 @@ services:
         max-file: "3"
 
   weather:
-    image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+    image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-weather
     pull_policy: always
     restart: unless-stopped
@@ -66,7 +66,7 @@ services:
         max-file: "3"
 
   entur:
-    image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+    image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-entur
     pull_policy: always
     restart: unless-stopped
@@ -82,7 +82,7 @@ services:
 
   # The Met Office's weather warnings for the notice boards' UK postcodes (v1:sub:postcode), by place.
   met-office:
-    image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+    image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-met-office
     pull_policy: always
     restart: unless-stopped
@@ -98,7 +98,7 @@ services:
 
   # gov.uk's bank holidays for every board in the UK: one file, with no subscription, every 6 hours.
   bank-holidays:
-    image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+    image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-bank-holidays
     pull_policy: always
     restart: unless-stopped
@@ -114,7 +114,7 @@ services:
 
   # The disruptions at the Entur stops, for the notice board: the same subscriptions as `entur`, every 5 minutes.
   entur-situations:
-    image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+    image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-entur-situations
     pull_policy: always
     restart: unless-stopped
@@ -131,7 +131,7 @@ services:
   # The Environment Agency's flood warnings near the notice boards' UK postcodes (v1:sub:postcode, which countdown-server
   # writes). The render pool reads them from the store, so a board shows no floods without this.
   floods:
-    image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+    image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-floods
     pull_policy: always
     restart: unless-stopped
@@ -147,7 +147,7 @@ services:
 
   # MET Norway's weather warnings for the notice boards in Norway, fetched once for the whole country.
   metalerts:
-    image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+    image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-metalerts
     pull_policy: always
     restart: unless-stopped
@@ -164,7 +164,7 @@ services:
   # New York's subway: the MTA stations' departures (v1:sub:mta) and the subway's service alerts, from the MTA's
   # keyless GTFS-realtime feeds.
   mta:
-    image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+    image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-mta
     pull_policy: always
     restart: unless-stopped
@@ -182,7 +182,7 @@ services:
   # feeds. Needs SWIFTLY_API_KEY; without it, it logs a warning and writes nothing. The key isn't in OpenBao yet, so
   # there's no swiftly.env here: a follow-up adds it to secrets-map.json and this service's env_file.
   lametro:
-    image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+    image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-lametro
     pull_policy: always
     restart: unless-stopped
@@ -198,7 +198,7 @@ services:
 
   # The US National Weather Service's alerts at the notice boards' US ZIP codes (v1:sub:postcode), by place. Keyless.
   nws:
-    image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+    image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-nws
     pull_policy: always
     restart: unless-stopped
@@ -214,7 +214,7 @@ services:
 
   # Each Norwegian household's bin collection days (v1:sub:address), from Binable, asked twice a day.
   bins:
-    image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+    image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-bins
     pull_policy: always
     restart: unless-stopped
@@ -233,7 +233,7 @@ services:
   # for every screen and kept for days. The render pool, and the Met Office, floods and TfL roads providers, place a
   # postcode only from the store, so a board with a postcode shows no local notices without this.
   locations:
-    image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+    image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-locations
     pull_policy: always
     restart: unless-stopped
@@ -250,7 +250,7 @@ services:
   # Bike-share availability near the subscribed positions (v1:sub:bikes), from public GBFS feeds. Go, in its own image,
   # whose entrypoint is the provider.
   bikes:
-    image: ghcr.io/nvorkinn/countdown-provider-bikes:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+    image: ghcr.io/nvor-labs/countdown-provider-bikes:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     pull_policy: always
     restart: unless-stopped
     network_mode: host
@@ -267,7 +267,7 @@ services:
   # part of each place's day, from OpenAI's image model (OPENAI_API_KEY, in openai.env). A picture takes about a
   # minute, so it gets longer than the default 10 s to finish the one it's making when it's stopped.
   background:
-    image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+    image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-background
     pull_policy: always
     restart: unless-stopped
@@ -295,7 +295,7 @@ services:
 
   # Each Glow device's energy readings (v1:sub:glow), from Glowmarkt, with the accounts the broker gives it.
   glow:
-    image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+    image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-glow
     pull_policy: always
     restart: unless-stopped
@@ -313,7 +313,7 @@ services:
 
   # Each touchscreen's podcasts (v1:sub:nrk), from its owner's NRK account, with the token the broker renews.
   nrk:
-    image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+    image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-nrk
     pull_policy: always
     restart: unless-stopped
@@ -331,7 +331,7 @@ services:
 
   # Each screen's developer panel (v1:sub:developer), from its owner's GitHub, with the token the broker gives it.
   developer:
-    image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+    image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-developer
     pull_policy: always
     restart: unless-stopped
@@ -349,7 +349,7 @@ services:
 
   # Each screen's parcels (v1:sub:parcel), from its owner's Parcel account, with the API key the broker gives it.
   parcel:
-    image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+    image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-parcel
     pull_policy: always
     restart: unless-stopped
@@ -367,7 +367,7 @@ services:
 
   # What each screen's Spotify is playing (v1:sub:spotify), with the tokens the broker gives it.
   music:
-    image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+    image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-music
     pull_policy: always
     restart: unless-stopped

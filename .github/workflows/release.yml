@@ -74,7 +74,7 @@ jobs:
       packages: write
     strategy:
       matrix:
-        # Each pushed as ghcr.io/nvorkinn/countdown-<image>. provider-bikes is Go: no wheels, no Debian to upgrade.
+        # Each pushed as ghcr.io/nvor-labs/countdown-<image>. provider-bikes is Go: no wheels, no Debian to upgrade.
         image: [ renderer, providers, provider-bikes ]
         platform: [ linux/amd64, linux/arm64 ]
         include:
@@ -130,7 +130,7 @@ jobs:
           context: .
           file: ${{ matrix.file }}
           platforms: ${{ matrix.platform }}
-          outputs: type=image,name=ghcr.io/nvorkinn/countdown-${{ matrix.image }},push-by-digest=true,name-canonical=true,push=true
+          outputs: type=image,name=ghcr.io/${{ github.repository_owner }}/countdown-${{ matrix.image }},push-by-digest=true,name-canonical=true,push=true
           # No BuildKit attestations on the per-platform pushes. This repository is public, so the action would
           # otherwise default to provenance mode=max, making each digest an index of image + attestation manifest, and
           # publish-image would merge those indexes. The attestations are made once, on the merged index, in
@@ -140,8 +140,8 @@ jobs:
           # The previous release's layers, so the base, apt and third-party layers come out the same (same digests)
           # until their inputs change, and the deploy only pulls our own packages' layers. In the registry rather
           # than the Actions cache, which a tag's run can't read from another tag's.
-          cache-from: type=registry,ref=ghcr.io/nvorkinn/countdown-${{ matrix.image }}:buildcache-${{ matrix.arch }}
-          cache-to: type=registry,ref=ghcr.io/nvorkinn/countdown-${{ matrix.image }}:buildcache-${{ matrix.arch }},mode=max,image-manifest=true,oci-mediatypes=true
+          cache-from: type=registry,ref=ghcr.io/${{ github.repository_owner }}/countdown-${{ matrix.image }}:buildcache-${{ matrix.arch }}
+          cache-to: type=registry,ref=ghcr.io/${{ github.repository_owner }}/countdown-${{ matrix.image }}:buildcache-${{ matrix.arch }},mode=max,image-manifest=true,oci-mediatypes=true
           build-args: |
             APT_UPGRADES=${{ steps.apt.outputs.upgrades }}
             UV_PYTHON=${{ env.UV_PYTHON }}
@@ -196,7 +196,7 @@ jobs:
         id: merge
         working-directory: digests
         env:
-          IMAGE: ghcr.io/nvorkinn/countdown-${{ matrix.image }}
+          IMAGE: ghcr.io/${{ github.repository_owner }}/countdown-${{ matrix.image }}
           TAGS: ${{ matrix.tags }}
         run: |
           args=()
@@ -219,11 +219,11 @@ jobs:
 
       # GitHub's signed provenance for the merged index (what every tag points at), stored with the image in GHCR and
       # in GitHub's attestation store. Verify with
-      # `gh attestation verify oci://ghcr.io/nvorkinn/countdown-<image>:<tag> --repo nvorkinn/countdown`.
+      # `gh attestation verify oci://ghcr.io/nvor-labs/countdown-<image>:<tag> --repo nvor-labs/countdown`.
       - name: Attest build provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-name: ghcr.io/nvorkinn/countdown-${{ matrix.image }}
+          subject-name: ghcr.io/${{ github.repository_owner }}/countdown-${{ matrix.image }}
           subject-digest: ${{ steps.merge.outputs.digest }}
           push-to-registry: true
           # Storage records need an organization-owned repository (and the artifact-metadata permission).
