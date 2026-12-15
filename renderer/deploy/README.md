@@ -59,12 +59,14 @@ Set up once in the repo's settings (see also the [README](../../../README.md#one
 - In each of `dev` and `prod`, secrets `DEPLOY_USER`, `DEPLOY_HOST`, `ORACLE_SSH_TOKEN` (the private key) and
   `DEPLOY_SSH_KNOWN_HOSTS`, the same as countdown-server's for that host. The user must be in the `docker` group.
 - In OpenBao (KV v2 at `secret/`), the values `secrets-map.json` lists as `<path>#<key>`: `REDIS_PASSWORD` at
-  `countdown/<env>/redis` (`dev` or `prod`), and `TFL_APP_KEY`, `OPENAI_API_KEY` and `BINABLE_API_KEY`, which both
-  environments share. `REDIS_PASSWORD` is the one countdown-server uses for that environment, or the pool and providers
-  can't log in. A missing path or key fails the deploy. The shared action `nvorkinn/.github/actions/openbao-secrets`
-  logs in with the job's GitHub OIDC token as the role `countdown-<env>` (bound to this repository and the environment)
-  and writes them into `redis.env`, `tfl.env`, `openai.env` and `binable.env`, which the compose files list as
-  `env_file`. To add one, add it to cloud-stack's `openbao/mapping.tsv` with this repository's roles as readers, run its
+  `countdown/<env>/redis` (`dev` or `prod`), `INTERNAL_API_TOKEN` at `countdown/<env>/internal#api_token`, and
+  `TFL_APP_KEY`, `OPENAI_API_KEY` and `BINABLE_API_KEY`, which both environments share. `REDIS_PASSWORD` and
+  `INTERNAL_API_TOKEN` are the ones countdown-server uses for that environment, or the pool and providers can't log in
+  to Redis or the broker. A missing path or key fails the deploy. The shared action
+  `nvorkinn/.github/actions/openbao-secrets` logs in with the job's GitHub OIDC token as the role `countdown-<env>`
+  (bound to this repository and the environment) and writes them into `redis.env`, `tfl.env`, `openai.env`,
+  `binable.env` and `internal.env`, which the compose files list as `env_file`. It writes every file in the map,
+  whether or not a service lists it, and compose reads only those listed, so a file no service uses yet is harmless. To add one, add it to cloud-stack's `openbao/mapping.tsv` with this repository's roles as readers, run its
   `configure.sh`, write the value, and add it to `secrets-map.json`.
 - Optionally in each, variables `COUNTDOWN_APP_HOST` and `COUNTDOWN_SITE_NAME`: the pairing screen's website and the
   host its QR code opens (`https://<COUNTDOWN_APP_HOST>/pair?code=...`). Unset, they are `app.countdown.run` and
@@ -78,6 +80,21 @@ One service per provider: `tfl`, `tfl-notices`, `entur`, `entur-situations`, `we
 `bank-holidays`, `floods`, `metalerts`, `mta`, `lametro`, `nws`, `bins`, `locations`, `background` and `bikes`. The pool reads what they write, so a panel has nothing to draw until its provider has written.
 Providers fetch as they start, so that takes seconds. See [the providers](../../providers/README.md) for what each
 writes and how to check.
+
+## The broker's internal API
+
+Some providers ask the broker (countdown-server) for what only it has: a device's Spotify token, a household's Glow
+accounts, the parcels to track. countdown-server publishes its internal API (`/internal/*` only, nothing else) on the
+host's loopback, `127.0.0.1:5001`, and the providers run with host networking, so they reach it there
+(`BROKER_INTERNAL_URL`, which defaults to that). It lets in only a request with the token both share,
+`INTERNAL_API_TOKEN`, in `internal.env`: a provider that calls the broker lists that file as an `env_file`, and the
+others don't. Without the token, a provider's calls fail and its keys aren't written; nothing else breaks. The client
+is `countdown_providers/broker.py` (see [the providers](../../providers/README.md#the-brokers-internal-api)). To check
+on the host that the broker answers (401 without the token, 503 if its own token isn't set):
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:5001/internal/providers/glow/targets
+```
 
 ## Checking on the host
 

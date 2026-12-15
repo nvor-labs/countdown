@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING
 
 from redis.asyncio import Redis
 
+from countdown_providers.broker import DEFAULT_URL as DEFAULT_BROKER_INTERNAL_URL
+from countdown_providers.broker import InternalClient
 from countdown_providers.sharding import Shard
 
 if TYPE_CHECKING:
@@ -17,12 +19,16 @@ DEFAULT_REDIS_URL = "redis://127.0.0.1:6379/0"
 
 @dataclass(frozen=True)
 class Settings:
-    """REDIS_URL, REDIS_PASSWORD, SHARD_INDEX and SHARD_COUNT."""
+    """REDIS_URL, REDIS_PASSWORD, SHARD_INDEX and SHARD_COUNT; BROKER_INTERNAL_URL and INTERNAL_API_TOKEN."""
 
     redis_url: str = DEFAULT_REDIS_URL
     # Separate from the URL so the secret needn't be spliced into one. None: the URL's own, or none.
     redis_password: str | None = field(default=None, repr=False)
     shard: Shard = field(default_factory=Shard)
+    # The broker's internal API (broker.InternalClient), for the providers that ask it for what only it has. Only
+    # those have internal.env, so the token is optional here: without it their calls fail, and nothing else minds.
+    broker_internal_url: str = DEFAULT_BROKER_INTERNAL_URL
+    internal_api_token: str | None = field(default=None, repr=False)
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> Settings:
@@ -31,6 +37,8 @@ class Settings:
             redis_url=env.get("REDIS_URL") or DEFAULT_REDIS_URL,
             redis_password=env.get("REDIS_PASSWORD") or None,
             shard=Shard(int(env.get("SHARD_INDEX") or 0), int(env.get("SHARD_COUNT") or 1)),
+            broker_internal_url=env.get("BROKER_INTERNAL_URL") or DEFAULT_BROKER_INTERNAL_URL,
+            internal_api_token=env.get("INTERNAL_API_TOKEN") or None,
         )
 
     def redis(self, *, decode_responses: bool = True) -> Redis:
@@ -44,3 +52,11 @@ class Settings:
         if self.redis_password:
             return Redis.from_url(self.redis_url, decode_responses=decode_responses, password=self.redis_password)
         return Redis.from_url(self.redis_url, decode_responses=decode_responses)
+
+    def broker(self) -> InternalClient:
+        """Make a client for the broker's internal API. Nothing is sent until a call, so this never fails.
+
+        Without INTERNAL_API_TOKEN every call raises InternalApiError before sending anything; a provider that needs
+        the broker checks `has_token` in its main() to say so at start.
+        """
+        return InternalClient(self.broker_internal_url, self.internal_api_token)

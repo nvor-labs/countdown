@@ -139,7 +139,36 @@ Logs are JSON lines on stderr; `LOG_LEVEL=debug` shows each cycle.
 | `SHARD_INDEX`, `SHARD_COUNT` | `0`, `1` | see below |
 | `TFL_APP_KEY` | none | TfL providers only |
 | `SWIFTLY_API_KEY` | none | `lametro` only; without it, nothing is written |
+| `BROKER_INTERNAL_URL` | `http://127.0.0.1:5001` | the broker's internal API, for the providers that ask it (below) |
+| `INTERNAL_API_TOKEN` | none | those providers only (`internal.env`); without it their calls to the broker fail |
 | `LOG_LEVEL` | `info` | |
+
+## The broker's internal API
+
+A provider that needs what only the broker has (a device's Spotify token, a household's Glow accounts, the parcels to
+track) asks countdown-server's internal API, `/internal/providers/*`, with `countdown_providers/broker.py`'s
+`InternalClient`: the same client, methods and error as countdown-server's `broker/providers/internal_client.py`, so a
+provider moved here keeps its calls. Make it with `Settings.from_env().broker()`, from `BROKER_INTERNAL_URL` (the
+broker publishes `/internal/*` alone on the host's loopback, `127.0.0.1:5001`, which the providers reach over host
+networking) and `INTERNAL_API_TOKEN` (`Authorization: Bearer`).
+
+- `get_json(path)` and `post_json(path, body)` return the answer's JSON object; `delete(path)` returns nothing. `path`
+  is absolute (`/internal/providers/...`).
+- It's synchronous (requests), like every provider's HTTP: call it from the provider's worker thread
+  (`asyncio.to_thread`), and give each provider its own client, as a session isn't shared across threads.
+- Timeouts are 3 s to connect and 10 s to read. A GET is tried three times in all on a 502, 503 or 504 or no
+  connection (0.5 s, then 1 s between); a POST or DELETE once, as it may have happened. Redirects aren't followed.
+- Every failure raises `InternalApiError`, with `status` (None without an answer) and `error`, the `error` code of the
+  broker's JSON answer if it had one (`not_linked`, say), to tell failures apart. Its text has only the method and the
+  status, and it isn't chained to the requests error (whose text has the URL), so it's safe to log, traceback and all.
+  The client logs only a GET's retries, likewise. Never log a path (it can name a device), the token or an answer.
+- Without a token, every call raises `InternalApiError` before sending anything, and the provider's keys aren't written;
+  `has_token` says so, for its `main()` to warn at start. It must still start (the image's smoke test runs every
+  service with an empty `INTERNAL_API_TOKEN`), so don't exit.
+
+In production such a provider's service lists `internal.env` (`INTERNAL_API_TOKEN`, from OpenBao's
+`countdown/<environment>/internal#api_token`, the same as the broker's) as an `env_file`, beside `redis.env`. The
+deploy fetches it whether or not a service lists it; see [the deploy](../renderer/deploy/README.md#the-brokers-internal-api).
 
 ## Sharding
 
@@ -182,7 +211,8 @@ docker build -f providers/bikes/Dockerfile -t countdown-provider-bikes:dev .   #
 The providers are services in [`../renderer/deploy/docker-compose.providers.yml`](../renderer/deploy/docker-compose.providers.yml), so every
 deploy starts and upgrades them, and `--wait` fails the deploy if one won't stay up. They need Redis on the host
 (`127.0.0.1:6379`, over host networking), `REDIS_PASSWORD` and `TFL_APP_KEY` from the repo's secrets, and the broker
-writing subscriptions (including `v1:sub:postcode`). A provider fetches as it starts, so its keys appear within
+writing subscriptions (including `v1:sub:postcode`). Those that ask the broker's internal API need it on
+`127.0.0.1:5001` too, and `INTERNAL_API_TOKEN` (`internal.env`). A provider fetches as it starts, so its keys appear within
 seconds. To check, on the host:
 
 ```sh
