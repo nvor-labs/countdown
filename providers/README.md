@@ -2,8 +2,10 @@
 
 One long-running process per API (TfL, Entur, weather...) that fetches what the screens want and writes it to the
 shared Redis store, which the render pool reads. Ten screens watching one bus stop cost one TfL call, not ten.
-countdown-server's own providers write the energy, music, developer and parcels panels' keys; see its
-[README](https://github.com/nvorkinn/countdown-server#readme). The keys and their models are the store contract, listed in
+countdown-server's own providers write the energy, music, podcasts, developer and parcels panels' keys; see its
+[README](https://github.com/nvorkinn/countdown-server#readme). Their ports are here too (`glow`, `music`, `nrk`,
+`developer`, `parcel`), but off until the cutover: see [the broker's providers](#the-brokers-providers). The keys and
+their models are the store contract, listed in
 [countdown-api](https://github.com/nvorkinn/countdown-api#readme).
 
 ## The model
@@ -45,6 +47,11 @@ name instead.
 | `locations` | `v1:sub:postcode`, `v1:sub:weather` | `v1:location:<place>` (7 days) | 5 min |
 | `background` | `v1:sub:background`, `v1:background-place:<key>`, `v1:weather:<key>` | `v1:background:<key>` and `v1:background-image:<sha256>` (2 days) | 5 min |
 | `bikes` | `v1:sub:bikes` | `v1:bikes:<position>` (3 min) | 1 min |
+| `glow` (off) | `v1:sub:glow` | `v1:energy:<device>` (1 day) | 15 min |
+| `nrk` (off) | `v1:sub:nrk` | `v1:podcasts:<device>` (6 h) | 15 min |
+| `developer` (off) | `v1:sub:developer` | `v1:developer:<device>` (15 min) | 2 min, 20 s while a release shows |
+| `parcel` (off) | `v1:sub:parcel` | `v1:parcels:<device>` (12 h), `v1:parcels-status:<device>` (1 day) | 20 min |
+| `music` (off) | `v1:sub:spotify` | `v1:spotify:<device>` (3 min), `v1:spotify-top:<device>` (2 h), `v1:art:<sha1>` (5 min) | 1 min, 20 s while playing |
 
 `<place>` is `keys.place(postcode)`, e.g. `SE173LL`. What each stores, as it came from upstream, so the render pool
 makes the notices when it draws, in the screen's language:
@@ -112,6 +119,17 @@ makes the notices when it draws, in the screen's language:
 - **Bikes.** Go, in `providers/bikes` (its own module, built against the api submodule): bikes and docks near each
   subscribed position from public GBFS feeds, those of Citi Bike, Lime New York, LA Metro Bike Share and Oslo Bysykkel,
   and of Voi, Ryde and Bolt in Oslo through Entur's mobility API.
+- **The broker's providers** (off until the cutover, see below). Moved from countdown-server, each writing the same
+  keys, values and TTLs as its copy there, so a screen can't tell which wrote them. Each reads its subscribed devices
+  from `v1:sub:<name>` (music's is `v1:sub:spotify`) and asks the broker's internal API once a cycle which of them to
+  fetch, with what only the broker has: `glow` the households' Glowmarkt accounts, `nrk` a short-lived NRK token per
+  owner (the broker renews it), `developer` the owners' GitHub tokens, `parcel` their Parcel API keys and screens'
+  time zones, `music` each device's Spotify access token and the Apple Music tokens. The whole shard is one batch, so
+  the broker is asked once a cycle; a cycle it can't answer is skipped and what's stored stays until its TTL.
+  `developer`, `parcel` and `music` write their own keys (and queue the screen's render after), so `fetch` returns
+  nothing for the runner. `developer` and `music` poll every 20 s while a release shows or Spotify plays, and set
+  `v1:pace:developer:<device>` or `v1:pace:spotify:<device>`. Parcel allows 20 requests an hour per key, so `parcel`
+  asks a device only while its screen is awake.
 - **Pace.** A provider with bursty data defines `pace(item_id, fetched)` (`provider.py`); the runner writes
   `v1:pace:<name>:<id>` with a short TTL, which countdown-server reads to poll sooner.
 
@@ -169,6 +187,16 @@ networking) and `INTERNAL_API_TOKEN` (`Authorization: Bearer`).
 In production such a provider's service lists `internal.env` (`INTERNAL_API_TOKEN`, from OpenBao's
 `countdown/<environment>/internal#api_token`, the same as the broker's) as an `env_file`, beside `redis.env`. The
 deploy fetches it whether or not a service lists it; see [the deploy](../renderer/deploy/README.md#the-brokers-internal-api).
+
+## The broker's providers
+
+`glow`, `nrk`, `developer`, `parcel` and `music` have their console scripts and compose services, but those are in the
+compose profile `broker-providers`, which no deploy turns on: countdown-server still runs its own copies
+(`glow-provider`, `nrk-provider`, `developer-provider`, `parcel-provider`, `spotify-provider`), which write the same
+keys. The cutover takes the profile out, timed with countdown-server removing its copies; see
+[the deploy](../renderer/deploy/README.md#the-brokers-providers-profile). Until then, to run one locally, set
+`INTERNAL_API_TOKEN` (and `BROKER_INTERNAL_URL` if the broker's internal API isn't on `127.0.0.1:5001`) and run
+`uv run countdown-provider-<name>`.
 
 ## Sharding
 
