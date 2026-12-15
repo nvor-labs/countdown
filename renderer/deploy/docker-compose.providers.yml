@@ -8,6 +8,9 @@ services:
   # host's Redis (host networking). Every deploy starts and upgrades them; REDIS_PASSWORD (redis.env, and TFL_APP_KEY in
   # tfl.env for the TfL providers, OPENAI_API_KEY in openai.env for the backgrounds) is in the secrets files the deploy
   # fetched from OpenBao (secrets-map.json), and a missing one fails the deploy rather than start them unauthenticated.
+  # A provider that asks the broker's internal API (countdown_providers/broker.py) lists internal.env too
+  # (INTERNAL_API_TOKEN), and reaches the broker on the host's loopback, 127.0.0.1:5001 (BROKER_INTERNAL_URL's
+  # default). The deploy fetches internal.env whether or not a service lists it.
   tfl:
     image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-tfl

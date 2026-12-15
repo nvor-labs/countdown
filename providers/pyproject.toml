@@ -8,6 +8,8 @@ dependencies = [
     "gtfs-realtime-bindings",
     "pydantic",
     "redis",
+    # The broker's internal API client (broker.py). Its session and errors, imported at run time.
+    "requests",
 ]
 
 [project.scripts]
