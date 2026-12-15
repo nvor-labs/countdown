@@ -71,7 +71,8 @@ jobs:
           printf 'Host *\n  IdentityFile ~/.ssh/id_deploy\n  IdentitiesOnly yes\n  ControlMaster auto\n  ControlPath ~/.ssh/cm-%%C\n  ControlPersist 10m\n  ServerAliveInterval 15\n' > ~/.ssh/config
           # Open the shared connection now, before docker compose's burst. With ControlMaster auto alone, the burst's
           # first logins all find no master yet and each log in on its own, so MaxStartups could still reset some
-          # (v2.90.0's and v2.92.0's promotions failed that way). It stays up in the background for the later steps.
+          # (v2.90.0's promotion failed that way). It stays up in the background for the later steps, which keep their
+          # sessions under its MaxSessions (COMPOSE_PARALLEL_LIMIT, in Deploy the renderers).
           ssh -fNM -- "${DOCKER_HOST#ssh://}"
           ssh -O check -- "${DOCKER_HOST#ssh://}"
       # The shared action: renderer/deploy/secrets-map.json (the release's) says what this environment needs and where
@@ -93,4 +94,10 @@ jobs:
           # Which environment this is. deploy.sh runs the dev-only services (the compose profile `dev`, none at the
           # moment) only when it's dev, never for prod. No setting turns them on anywhere else.
           COUNTDOWN_ENVIRONMENT: ${{ inputs.environment }}
+          # At most 4 containers at a time. Each one in flight is an ssh session over the shared connection (Set up
+          # SSH), and sshd carries at most MaxSessions (10, the default) on one connection: past that, ssh quietly
+          # logs in afresh, and that burst of logins trips MaxStartups (10:30:100), which resets the excess. Compose's
+          # default is unlimited, which is how v2.92.0's and v2.93.0's promotions failed, with every provider recreated
+          # at once.
+          COMPOSE_PARALLEL_LIMIT: 4
         run: bash renderer/deploy/deploy.sh "$TAG" "$RUNNER_TEMP/secrets"
