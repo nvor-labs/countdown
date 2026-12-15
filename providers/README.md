@@ -4,7 +4,8 @@ One long-running process per API (TfL, Entur, weather...) that fetches what the 
 shared Redis store, which the render pool reads. Ten screens watching one bus stop cost one TfL call, not ten.
 countdown-server's own providers write the energy, music, podcasts, developer and parcels panels' keys; see its
 [README](https://github.com/nvorkinn/countdown-server#readme). Their ports are here too (`glow`, `music`, `nrk`,
-`developer`, `parcel`), but off until the cutover: see [the broker's providers](#the-brokers-providers). The keys and their models are the store contract, listed in
+`developer`, `parcel`), but off until the cutover: see [the broker's providers](#the-brokers-providers). The keys and
+their models are the store contract, listed in
 [countdown-api](https://github.com/nvorkinn/countdown-api#readme).
 
 ## The model
@@ -127,8 +128,8 @@ makes the notices when it draws, in the screen's language:
   the broker is asked once a cycle; a cycle it can't answer is skipped and what's stored stays until its TTL.
   `developer`, `parcel` and `music` write their own keys (and queue the screen's render after), so `fetch` returns
   nothing for the runner. `developer` and `music` poll every 20 s while a release shows or Spotify plays, and set
-  `v1:pace:developer:<device>` or `v1:pace:spotify:<device>`. Parcel allows 20 requests an hour per key, so `parcel` asks a device only while its
-  screen is awake.
+  `v1:pace:developer:<device>` or `v1:pace:spotify:<device>`. Parcel allows 20 requests an hour per key, so `parcel`
+  asks a device only while its screen is awake.
 - **Pace.** A provider with bursty data defines `pace(item_id, fetched)` (`provider.py`); the runner writes
   `v1:pace:<name>:<id>` with a short TTL, which countdown-server reads to poll sooner.
 
