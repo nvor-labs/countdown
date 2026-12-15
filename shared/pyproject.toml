@@ -7,7 +7,7 @@ dependencies = [
     "pydantic",
     "redis",
     "requests",
-    "urllib3==2.8.0",
+    "urllib3==2.8.1",
 ]
 
 [tool.deptry.per_rule_ignores]
