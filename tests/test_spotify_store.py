@@ -1,10 +1,9 @@
 """The Spotify area reading the store: what countdown-server's music provider wrote (fakeredis).
 
 The store contract's music_player.json and music_top.json (countdown_api.fixtures) are the stored values: the broker's
-provider tests check that it writes exactly these, and these tests check that the renderer reads each
-part into the models of Spotify's own answers (countdown_shared.spotify.models), so both services draw the same
-panels. The contract's music_art.json is the covers it stores for music_player.json, by key, each the raw bytes of the
-image (music_art.jpg).
+provider tests check that it writes exactly these, and these tests check that the renderer reads them into the models
+of Spotify's own answers (countdown_shared.spotify.models). The contract's music_art.json is the cover it stores for
+music_player.json, by key, the raw bytes of the image (music_art.jpg).
 """
 
 import asyncio
@@ -22,15 +21,14 @@ from countdown_renderer import rotation
 from countdown_renderer.spotify import spotify_styles
 from countdown_renderer.spotify.spotify_client import (
     TOP_EVERY_S,
+    TOP_PERIODS,
     TOP_WHEN_IDLE_EVERY_S,
     TOP_WHILE_PLAYING_S,
     MusicSettings,
     NoStoredMusicError,
     SpotifyClient,
-    music_client_class,
 )
 from countdown_renderer.spotify.spotify_panel import SpotifyPanel
-from countdown_renderer.spotify.spotify_styles import APPLE_MUSIC_LABELS, SPOTIFY_LABELS
 from countdown_renderer.spotify.spotify_top_panel import SpotifyTopPanel
 from countdown_renderer.utils.utils import fitted_font
 from countdown_shared.spotify.models import Artist, Queue, TopResponse, Track
@@ -43,7 +41,6 @@ COVERS = fixtures.load("music_art.json")
 ART = fixtures.read_bytes("music_art.jpg")
 DEVICE_ID = TEST_DEVICE_ID
 NOTHING_PLAYING = {"currently_playing": None, "queue": []}
-BOTH = MusicSettings(spotify=True, apple_music=True)
 
 
 def put(store, player=PLAYER, top=TOP, *, fresh=True):
@@ -59,10 +56,9 @@ def put(store, player=PLAYER, top=TOP, *, fresh=True):
         store.set(keys.spotify_top(DEVICE_ID), json.dumps(top), ex=7200)
 
 
-def put_art(store, *services):
-    """Store each service's cover (music_art.json's key) as the provider does: the image's own bytes."""
-    for service in services:
-        store.set(COVERS[service]["key"], ART, ex=300)
+def put_art(store):
+    """Store the playing track's cover (music_art.json's key) as the provider does: the image's own bytes."""
+    store.set(COVERS["spotify"]["key"], ART, ex=300)
 
 
 def visits(client, count, rotation_clock):
@@ -82,12 +78,9 @@ def test_the_fixtures_are_stored_values():
     top = StoredTop.model_validate(TOP)
 
     assert player.spotify.currently_playing.name == "Espresso"
-    assert player.apple_music.currently_playing.name == "Efecto"
     assert player.spotify.queue[1].album.images == []  # a local file: no cover
     assert top.spotify is not None
-    assert top.apple_music is not None
     assert [t.name for t in top.spotify["short_term"].tracks.items] == ["Birds of a Feather"]
-    assert [a.name for a in top.apple_music["long_term"].artists.items] == ["Bad Bunny"]
 
 
 def test_the_fixture_has_where_spotify_was_in_the_playing_track():
@@ -105,15 +98,15 @@ def test_a_key_without_a_position_still_reads():
     assert StoredPlayer.model_validate({**PLAYER, "spotify_playback": None}).spotify_playback is None
 
 
-@pytest.mark.parametrize("service", ["spotify", "apple_music"])
-def test_each_stored_part_is_in_spotifys_shapes(service):
-    """Read as Spotify's own answers (/me/player/queue, /me/top/tracks, /me/top/artists), so the panels are the same."""
+def test_the_stored_part_is_in_spotifys_shapes():
+    """Read as Spotify's own answers (/me/player/queue, /me/top/tracks, /me/top/artists)."""
     player, top = StoredPlayer.model_validate(PLAYER), StoredTop.model_validate(TOP)
 
-    assert Queue.model_validate(PLAYER[service]) == getattr(player, service)
-    assert TOP[service].keys() == {"long_term", "short_term"}
-    for time_range, lists in TOP[service].items():
-        stored = getattr(top, service)[time_range]
+    assert Queue.model_validate(PLAYER["spotify"]) == player.spotify
+    assert TOP["spotify"].keys() == {"long_term", "short_term"} == {period.time_range for period in TOP_PERIODS}
+    assert top.spotify is not None
+    for time_range, lists in TOP["spotify"].items():
+        stored = top.spotify[time_range]
         assert TopResponse[Track].model_validate(lists["tracks"]) == stored.tracks
         assert TopResponse[Artist].model_validate(lists["artists"]) == stored.artists
 
@@ -123,15 +116,14 @@ def test_the_keys():
     assert keys.spotify_top("abc") == "v1:spotify-top:abc"
 
 
-@pytest.mark.parametrize("service", ["spotify", "apple_music"])
-def test_the_cover_is_read_by_the_key_the_provider_stores_it_under(service):
-    """The provider picks the same size (Spotify's 300 px, Apple Music's one) and makes the key from its URL."""
-    playing = getattr(StoredPlayer.model_validate(PLAYER), service).currently_playing
+def test_the_cover_is_read_by_the_key_the_provider_stores_it_under():
+    """The provider picks the same size (Spotify's 300 px) and makes the key from its URL."""
+    playing = StoredPlayer.model_validate(PLAYER).spotify.currently_playing
 
     image = art_image(playing.album)
 
-    assert image.url == COVERS[service]["url"]
-    assert keys.album_art(image.url) == COVERS[service]["key"]
+    assert image.url == COVERS["spotify"]["url"]
+    assert keys.album_art(image.url) == COVERS["spotify"]["key"]
 
 
 def test_a_cover_key_is_the_sha1_of_the_url_exactly_as_given():
@@ -143,46 +135,20 @@ def test_a_cover_key_is_the_sha1_of_the_url_exactly_as_given():
 # --- Every page from the store -----------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "settings",
-    [MusicSettings(spotify=True), MusicSettings(spotify=False, apple_music=True), BOTH],
-    ids=["spotify", "apple-music", "both"],
-)
 @pytest.mark.parametrize("style", ["hero", "airy"])
-def test_every_page_is_drawn_from_the_store_without_a_call(store, settings, style, rotation_clock):
-    settings = MusicSettings(settings.spotify, settings.apple_music, style)
+def test_every_page_is_drawn_from_the_store_without_a_call(store, style, rotation_clock):
+    settings = MusicSettings(spotify=True, style=style)
     put(store)
 
     with responses.RequestsMock() as nothing:  # nothing registered: any request would fail
-        client = music_client_class(settings)(TEST_DEVICE_ID, settings)
-        found = [asyncio.run(client.update())]  # playing, if Spotify's on
-        put(store, fresh=False)  # then nothing is: every page visits in turn
-        found += visits(client, len(pages_of(settings)), rotation_clock)
+        client = SpotifyClient(TEST_DEVICE_ID, settings)
+        found = [asyncio.run(client.update())]  # playing
+        put(store, fresh=False)  # then nothing is: every top page visits in turn
+        found += visits(client, len(TOP_PERIODS), rotation_clock)
         assert len(nothing.calls) == 0
 
-    assert {type(p) for p in found} == {SpotifyPanel, SpotifyTopPanel}
-
-
-def pages_of(settings):
-    return SpotifyClient(TEST_DEVICE_ID, settings).pages
-
-
-@responses.activate
-def test_both_on_rotates_through_both_services_top_lists(store, rotation_clock):
-    put(store, fresh=False)  # nothing playing
-    client = SpotifyClient(TEST_DEVICE_ID, BOTH)
-
-    found = visits(client, 8, rotation_clock)
-
-    tops = [(p.service, p.period) for p in found if isinstance(p, SpotifyTopPanel)]
-    assert tops == [
-        ("Spotify", "12 months"),
-        ("Apple Music", "12 months"),
-        ("Spotify", "4 weeks"),
-        ("Apple Music", "4 weeks"),
-    ]
-    assert found[0].labels is SPOTIFY_LABELS
-    assert len(responses.calls) == 0
+    assert [type(p) for p in found] == [SpotifyPanel, SpotifyTopPanel, SpotifyTopPanel]
+    assert [p.period for p in found[1:]] == ["12 months", "4 weeks"]
 
 
 # --- The cover ---------------------------------------------------------------------
@@ -194,21 +160,12 @@ def symbols(monkeypatch):
     monkeypatch.setattr(spotify_styles, "google_symbols", lambda: fitted_font("Ubuntu-Regular.ttf", 15))
 
 
-@pytest.mark.parametrize(
-    ("settings", "player"),
-    [
-        (MusicSettings(spotify=True), PLAYER),
-        (MusicSettings(spotify=False, apple_music=True), PLAYER),
-        (BOTH, {**PLAYER, "spotify": NOTHING_PLAYING}),
-    ],
-    ids=["spotify", "apple-music", "apple-music-while-spotify-is-silent"],
-)
-def test_the_playing_tracks_cover_comes_from_the_store_without_a_call(store, symbols, settings, player):
-    put(store, player)
-    put_art(store, "spotify", "apple_music")
+def test_the_playing_tracks_cover_comes_from_the_store_without_a_call(store, symbols):
+    put(store)
+    put_art(store)
 
     with responses.RequestsMock() as nothing:  # nothing registered: any request would fail
-        panel = asyncio.run(music_client_class(settings)(TEST_DEVICE_ID, settings).update())
+        panel = asyncio.run(SpotifyClient(TEST_DEVICE_ID, MusicSettings(spotify=True)).update())
         image = panel.render(536, 120)
         assert len(nothing.calls) == 0
 
@@ -216,22 +173,11 @@ def test_the_playing_tracks_cover_comes_from_the_store_without_a_call(store, sym
     assert _cover_strip_alpha(image) == (255, 255)  # drawn
 
 
-def test_each_service_shows_its_own_cover(store):
-    """Covers are keyed by image, so Apple Music's last played doesn't get Spotify's."""
-    put(store, {**PLAYER, "spotify": NOTHING_PLAYING})
-    store.set(COVERS["spotify"]["key"], b"spotify's", ex=300)
-    store.set(COVERS["apple_music"]["key"], b"apple music's", ex=300)
-
-    panel = asyncio.run(SpotifyClient(TEST_DEVICE_ID, BOTH).update())
-
-    assert panel.art == b"apple music's"
-
-
 def test_two_screens_playing_the_same_album_read_the_same_cover(store):
     other = "another-device"
     put(store)
     store.set(keys.spotify("another-device"), store.get(keys.spotify(DEVICE_ID)), ex=180)
-    put_art(store, "spotify")
+    put_art(store)
     settings = MusicSettings(spotify=True)
 
     mine = asyncio.run(SpotifyClient(TEST_DEVICE_ID, settings).update())
@@ -290,21 +236,10 @@ def test_a_track_with_no_cover_reads_none(store, monkeypatch):
 
 
 @responses.activate
-def test_nothing_playing_on_spotify_shows_apple_musics_last_played(store):
+def test_nothing_playing_skips_to_the_top_lists(store):
     put(store, {**PLAYER, "spotify": NOTHING_PLAYING})
 
-    panel = asyncio.run(SpotifyClient(TEST_DEVICE_ID, BOTH).update())
-
-    assert isinstance(panel, SpotifyPanel)
-    assert panel.labels is APPLE_MUSIC_LABELS
-    assert panel.queue.currently_playing.name == "Efecto"
-
-
-@responses.activate
-def test_nothing_playing_anywhere_skips_to_the_top_lists(store):
-    put(store, {**PLAYER, "spotify": NOTHING_PLAYING, "apple_music": NOTHING_PLAYING})
-
-    panel = asyncio.run(SpotifyClient(TEST_DEVICE_ID, BOTH).update())
+    panel = asyncio.run(SpotifyClient(TEST_DEVICE_ID, MusicSettings(spotify=True)).update())
 
     assert isinstance(panel, SpotifyTopPanel)
     assert panel.period == "12 months"
@@ -315,7 +250,7 @@ def test_nothing_playing_and_no_top_lists_says_so(store):
     empty = {"tracks": {"items": []}, "artists": {"items": []}}
     put(
         store,
-        {**PLAYER, "spotify": NOTHING_PLAYING, "apple_music": None},
+        {**PLAYER, "spotify": NOTHING_PLAYING},
         {**TOP, "spotify": {"long_term": empty, "short_term": empty}},
     )
 
@@ -353,24 +288,14 @@ def test_a_missing_key_says_the_music_is_not_available(store, rotation_clock):
 
 
 @responses.activate
-def test_a_service_the_provider_couldnt_fetch_is_not_available(store):
-    """Spotify's part is null (say its token was revoked): the panel says so, rather than show what played before."""
+def test_a_queue_the_provider_couldnt_fetch_is_not_available(store):
+    """Spotify's part is null (say its token was revoked): the player says so, rather than show what played before."""
     put(store, {**PLAYER, "spotify": None})
-    client = SpotifyClient(TEST_DEVICE_ID, BOTH)
+    client = SpotifyClient(TEST_DEVICE_ID, MusicSettings(spotify=True))
 
     with pytest.raises(NoStoredMusicError):
-        client._update()
-    assert asyncio.run(client.update()).message == "Not available"
-
-
-@responses.activate
-def test_spotify_playing_needs_no_apple_music_part(store):
-    """Spotify comes first, so a missing Apple Music part doesn't matter while it plays."""
-    put(store, {**PLAYER, "apple_music": None})
-
-    panel = asyncio.run(SpotifyClient(TEST_DEVICE_ID, BOTH).update())
-
-    assert panel.queue.currently_playing.name == "Espresso"
+        client.update_player()
+    assert client._is_playing() is False
 
 
 @responses.activate
@@ -413,22 +338,6 @@ def test_a_key_without_a_position_gives_a_panel_without_one(store):
     panel = SpotifyClient(TEST_DEVICE_ID, MusicSettings(spotify=True)).update_player()
 
     assert panel.playback is None
-
-
-@responses.activate
-def test_apple_music_has_no_position_even_if_the_key_has_spotifys(store, symbols):
-    """Apple Music's last played track is no position of Spotify's, and its panel draws exactly what it did."""
-    put(store)
-    apple = MusicSettings(spotify=False, apple_music=True)
-
-    panel = asyncio.run(SpotifyClient(TEST_DEVICE_ID, apple).update())
-
-    assert panel.labels is APPLE_MUSIC_LABELS
-    assert panel.playback is None
-    assert (
-        panel.render(536, 120).tobytes()
-        == SpotifyPanel(panel.queue, panel.style, panel.labels).render(536, 120).tobytes()
-    )
 
 
 # --- While a track plays, the top lists are only a short visit ---------------------------

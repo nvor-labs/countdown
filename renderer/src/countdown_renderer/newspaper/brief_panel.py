@@ -14,7 +14,7 @@ from countdown_renderer.notices.notice import Severity
 from countdown_renderer.notices.notice_board_panel import NoticeBoardPanel
 from countdown_renderer.panel import Panel
 from countdown_renderer.spotify.spotify_panel import SpotifyPanel
-from countdown_renderer.spotify.spotify_styles import TOP
+from countdown_renderer.spotify.spotify_styles import TOP, UP_NEXT
 from countdown_renderer.spotify.spotify_top_panel import SpotifyTopPanel
 from countdown_renderer.system_screens.message_panel import MessagePanel
 from countdown_renderer.utils.clock import format_clock
@@ -159,7 +159,7 @@ def music_section(music: Panel | None) -> Section | None:
         lines = [f"\N{LEFT DOUBLE QUOTATION MARK}{track.name}\N{RIGHT DOUBLE QUOTATION MARK}"]
         lines.append(", ".join(artist.name for artist in track.artists))
         if music.queue.queue:
-            lines.append(f"{_(music.labels.next)}: {music.queue.queue[0].name}")
+            lines.append(f"{_(UP_NEXT)}: {music.queue.queue[0].name}")
         return heading, lines
     if isinstance(music, SpotifyTopPanel) and music.tracks:
         lines = [f"{_(TOP['tracks'])}, {_(music.period)}"]

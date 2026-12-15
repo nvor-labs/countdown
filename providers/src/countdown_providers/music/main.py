@@ -1,4 +1,4 @@
-"""The music provider: what each screen's Spotify and Apple Music are playing, written to the shared Redis store.
+"""The music provider: what each screen's Spotify is playing, written to the shared Redis store.
 
 Moved here from countdown-server (its broker/providers/music.py), writing the same keys, values and TTLs, so a screen
 can't tell which wrote them: the player (`v1:spotify:<device id>`, StoredPlayer), the top lists
@@ -7,27 +7,25 @@ while Spotify plays, the pace (`v1:pace:spotify:<device id>`) and a render of th
 enqueue_pooled).
 
 It reads nothing of the broker's database: the broker's internal API (countdown-server's routes/internal/music.py,
-through broker.InternalClient) gives it the screens to fetch, a Spotify access token for each (the broker refreshes it;
-the refresh token never leaves the broker), and the Apple Music tokens (the broker signs the developer token; the
-MusicKit key never leaves it either). It calls Spotify and Apple Music with them itself. Apple Music's recently played
-list goes back to the broker, which logs the new plays the top lists are counted from and answers those lists.
+through broker.InternalClient) gives it the screens to fetch and a Spotify access token for each (the broker refreshes
+it; the refresh token never leaves the broker). It calls Spotify with them itself.
 
-The screens are those in `v1:sub:spotify` (Spotify or Apple Music switched on) that the broker lists as targets (Spotify
-linked, or Apple Music on). The whole shard is one batch (batch_size), so the targets are asked for once a cycle and
-each device's Spotify token once (and once more, forced, if Spotify refuses it). A device whose fetch fails is logged
-and skipped; its keys expire if it keeps failing. So is one the internal API can't answer for, and a cycle it can't
-list the screens for: what's published stays until it lapses.
+The screens are those in `v1:sub:spotify` (Spotify switched on) that the broker lists as targets (Spotify linked). The
+whole shard is one batch (batch_size), so the targets are asked for once a cycle and each device's Spotify token once
+(and once more, forced, if Spotify refuses it). A device whose fetch fails is logged and skipped; its keys expire if it
+keeps failing. So is one the internal API can't answer for, and a cycle it can't list the screens for: what's
+published stays until it lapses.
 
 It writes its keys itself, rather than returning them for the runner to write (fetch returns nothing): a device's are
-several, with their own TTLs (the top lists only where there's nothing better), its covers must be stored before the
-player key that shows them, and its render queued after it. Its Spotify and Apple Music values are their services' own
-answers, stored as they came (json.dumps), not through a model that would drop what it doesn't know.
+several, with their own TTLs, its covers must be stored before the player key that shows them, and its render queued
+after it. Its values are Spotify's own answers, stored as they came (json.dumps), not through a model that would drop
+what it doesn't know.
 
 While a device's Spotify is playing, its screen shows a progress bar, which needs the position every few seconds. So
 the provider's interval_s is then BURST_INTERVAL_S, and a device that's playing is, in the cycles between its minutes:
 
-- asked only for /me/player/currently-playing (its `progress_ms`), which is cheap; the queue, Apple Music and the
-  top lists are the minute's, kept from its last full cycle;
+- asked only for /me/player/currently-playing (its `progress_ms`), which is cheap; the queue and the top lists are
+  the minute's, kept from its last full cycle;
 - written to the player key with that position (`spotify_playback`), with `v1:pace:spotify:<device id>` set to ask
   for the screen to refresh as fast, and a render of the screen queued, plus one more on the cycle that finds it paused
   or stopped.
@@ -47,7 +45,7 @@ import json
 import logging
 import time
 import urllib.parse
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
@@ -58,7 +56,7 @@ from redis.exceptions import RedisError
 from countdown_api import keys as store_keys
 from countdown_providers.broker import InternalApiError
 from countdown_providers.config import Settings
-from countdown_providers.music import apple_music_api, spotify_api
+from countdown_providers.music import spotify_api
 from countdown_providers.music.album_art import AlbumArt, art_urls
 from countdown_providers.runner import serve
 from countdown_shared.core.log_format import configure_logging, error_reason, without_text
@@ -74,8 +72,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# What's playing: fetched every minute, as often as the screens are rendered. The queue, Apple Music and the top lists
-# are fetched this often at most, however often the provider runs.
+# What's playing: fetched every minute, as often as the screens are rendered. The queue and the top lists are fetched
+# this often at most, however often the provider runs.
 INTERVAL_S = 60
 # While a device is playing, a cycle runs this often, for the position of its player (see the module docstring). The
 # fastest pace the broker allows (countdown-server's services/pace.py's HINT_FLOOR_S).
@@ -99,16 +97,16 @@ TOP_TYPES = ("tracks", "artists")
 # More than a shard ever has: every subscribed device is one batch, so a cycle asks for the targets once.
 ONE_BATCH = 1_000_000
 
+# The service the broker's targets name, and the part of the stored values that is Spotify's.
 SPOTIFY = "spotify"
-APPLE_MUSIC = "apple_music"
 
-# A 429 (Too Many Requests) is the service's limit for the whole app, not one device's: none of its calls are made
-# again until it says (Retry-After, in seconds), or until this long when it doesn't say.
+# A 429 (Too Many Requests) is Spotify's limit for the whole app, not one device's: none of its calls are made again
+# until it says (Retry-After, in seconds), or until this long when it doesn't say.
 DEFAULT_BACKOFF_S = 60
 
 
 def player_key(device_id: str) -> str:
-    """Return the key of what a device's music services are playing (the store contract's)."""
+    """Return the key of what a device's Spotify is playing (the store contract's)."""
     return store_keys.spotify(device_id)
 
 
@@ -124,19 +122,11 @@ def top_key(device_id: str) -> str:
 
 # The broker's internal API for this provider (countdown-server's broker/routes/internal/music.py).
 API_PATH = "/internal/providers/music"
-# What the broker answers for a screen whose owner hasn't linked the service (or, for Apple Music, when it has no
-# MusicKit key): fetched as "nothing playing". Any other failure skips the screen.
+# What the broker answers for a screen whose owner hasn't linked Spotify (or when it isn't set up for it): fetched as
+# "nothing playing". Any other failure skips the screen.
 NOT_LINKED = frozenset({"not_linked", "not_configured"})
 # The broker's answer when Spotify wouldn't refresh the token (a revoked link): Spotify's failure, not the broker's.
 SPOTIFY_UNAVAILABLE = "spotify_unavailable"
-
-
-@dataclass(frozen=True)
-class Wanted:
-    """A device whose music area is on, and which of its services can be fetched."""
-
-    device_id: str
-    services: tuple[str, ...]
 
 
 def device_path(device_id: str, route: str) -> str:
@@ -149,11 +139,12 @@ def not_linked(error: InternalApiError) -> bool:
     return error.status == HTTPStatus.NOT_FOUND and error.error in NOT_LINKED
 
 
-def wanted_devices(client: InternalClient) -> list[Wanted]:
-    """Return the devices to fetch, as the broker lists them: Spotify switched on and linked, or Apple Music on.
+def wanted_devices(client: InternalClient) -> list[str]:
+    """Return the ids of the devices to fetch, as the broker lists them: Spotify switched on and linked.
 
-    Spotify switched on but not linked to the device's owner's account has nothing to fetch. Apple Music switched on
-    but not connected is still fetched, as "nothing playing". Raises InternalApiError if the broker can't say.
+    Spotify switched on but not linked to the device's owner's account has nothing to fetch. A target's `services` is
+    always ["spotify"]; one without it (an older broker may list other services) is left out, and any other service
+    listed is ignored. Raises InternalApiError if the broker can't say.
     """
     targets = client.get_json(f"{API_PATH}/targets").get("targets")
     if not isinstance(targets, list):
@@ -166,8 +157,8 @@ def wanted_devices(client: InternalClient) -> list[Wanted]:
         if not isinstance(device_id, str) or not isinstance(services, list):
             msg = "Internal API: GET answered a target without a device id or services"
             raise InternalApiError(msg)
-        if known := tuple(service for service in services if service in (SPOTIFY, APPLE_MUSIC)):
-            wanted.append(Wanted(device_id, known))
+        if SPOTIFY in services:
+            wanted.append(device_id)
     return wanted
 
 
@@ -230,10 +221,6 @@ def nothing_playing() -> dict[str, object]:
     return {"currently_playing": None, "queue": []}
 
 
-# How many of the tracks before the last played the screen gets, in place of Spotify's queue.
-EARLIER = 5
-
-
 def spotify_queue(access: SpotifyAccess) -> dict[str, object]:
     """Return the device's Spotify queue, as Spotify's /me/player/queue answers it; nothing playing (204) as such."""
     # get_queue's empty response for a 204 isn't a queue the screen can read; nor is Spotify unlinked in between.
@@ -261,67 +248,6 @@ def spotify_top(access: SpotifyAccess) -> dict[str, dict[str, object]]:
     }
 
 
-def empty_top() -> dict[str, dict[str, object]]:
-    """Return top lists with nothing in them, in Spotify's /me/top shape: Apple Music not connected."""
-    return {time_range: {type_: {"items": []} for type_ in TOP_TYPES} for time_range in TIME_RANGES}
-
-
-def apple_music_queue(songs: list[dict]) -> dict[str, object]:
-    """Return the last played Apple Music track and the ones before it, in the shape of Spotify's queue."""
-    if not songs:
-        return nothing_playing()
-    tracks = [apple_music_api.as_track(song) for song in songs[: 1 + EARLIER]]
-    return {"currently_playing": tracks[0], "queue": tracks[1:]}
-
-
-def apple_music_fetch(client: InternalClient, device_id: str, *, top: bool) -> tuple[dict, dict | None]:
-    """Return the device's Apple Music queue, and its top lists if `top` (else None), in Spotify's shapes.
-
-    Apple Music has no now playing or queue, so the queue is the recently played list: read with the tokens the
-    broker hands over, and posted back for it to log the new plays, which it counts the top lists from. Nothing
-    playing and no top lists when it isn't connected, or Apple refused the token (which the broker then forgets, so
-    the settings page asks to connect again). Raises requests.RequestException if Apple can't be reached, and
-    InternalApiError if the broker can't answer.
-    """
-    nothing = nothing_playing(), (empty_top() if top else None)
-    token_path = device_path(device_id, "apple-music-token")
-    try:
-        tokens = client.post_json(token_path, {})
-    except InternalApiError as error:
-        if not_linked(error):
-            return nothing
-        raise
-    user_token, developer = tokens.get("user_token"), tokens.get("developer_token")
-    # Not empty either: only the broker can sign a developer token.
-    if not isinstance(user_token, str) or not isinstance(developer, str) or not user_token or not developer:
-        msg = "Internal API: POST answered no Apple Music tokens"
-        raise InternalApiError(msg)
-    try:
-        songs = apple_music_api.recently_played(user_token, developer)
-    except apple_music_api.AppleMusicRefusedError:
-        _forget_apple_music_token(client, token_path)
-        return nothing
-    try:
-        answer = client.post_json(device_path(device_id, "apple-music-plays"), {"songs": songs, "top": top})
-    except InternalApiError as error:
-        if not_linked(error):  # disconnected in between
-            return nothing
-        raise
-    top_lists = answer.get("top")
-    if top and not isinstance(top_lists, dict):
-        msg = "Internal API: POST answered no top lists"
-        raise InternalApiError(msg)
-    return apple_music_queue(songs), (top_lists if top else None)
-
-
-def _forget_apple_music_token(client: InternalClient, token_path: str) -> None:
-    try:
-        client.delete(token_path)
-    except InternalApiError as error:
-        if not not_linked(error):  # already forgotten
-            raise
-
-
 def spotify_playback(access: SpotifyAccess) -> dict[str, Any]:
     """Return the device's Spotify player as /me/player/currently-playing answers; {} for nothing playing (204)."""
     return access.call(spotify_api.get_currently_playing) or {}
@@ -344,14 +270,14 @@ def playback_part(answer: dict, fetched_at: datetime) -> dict | None:
     }
 
 
-def stored(fetched_at: datetime, parts: dict[str, dict]) -> str:
-    """Return the stored JSON: when it was fetched, and each service's part (null if not fetched)."""
-    return json.dumps({"fetched_at": fetched_at.isoformat(), **{s: parts.get(s) for s in (SPOTIFY, APPLE_MUSIC)}})
+def stored(fetched_at: datetime, part: dict) -> str:
+    """Return the stored JSON: when it was fetched, and Spotify's part."""
+    return json.dumps({"fetched_at": fetched_at.isoformat(), SPOTIFY: part})
 
 
-def stored_player(fetched_at: datetime, parts: dict[str, dict], playback: dict | None) -> str:
+def stored_player(fetched_at: datetime, queue: dict, playback: dict | None) -> str:
     """Return the player key's JSON: `stored`, and Spotify's position (null when it shows no track)."""
-    return json.dumps({**json.loads(stored(fetched_at, parts)), "spotify_playback": playback})
+    return json.dumps({**json.loads(stored(fetched_at, queue)), "spotify_playback": playback})
 
 
 def track_id(answer: dict) -> str | None:
@@ -360,28 +286,19 @@ def track_id(answer: dict) -> str | None:
     return item.get("id") if isinstance(item, dict) else None
 
 
-def current_track(parts: dict[str, dict]) -> str | None:
-    """Return the id of the track Spotify's queue in `parts` says is playing, if any."""
-    playing = (parts.get(SPOTIFY) or {}).get("currently_playing")
+def current_track(queue: dict) -> str | None:
+    """Return the id of the track Spotify's `queue` says is playing, if any."""
+    playing = queue.get("currently_playing")
     return playing.get("id") if isinstance(playing, dict) else None
 
 
 @dataclass
 class FullCycle:
-    """A device's last full cycle: when, for which services, and what it fetched (kept for the cycles in between)."""
+    """A device's last full cycle: when, and the queue it fetched (kept for the cycles in between)."""
 
     at: float
-    services: tuple[str, ...]
-    parts: dict[str, dict]
+    queue: dict
     fetched_at: datetime
-
-
-@dataclass
-class TopFetched:
-    """When a device's top lists were last fetched in full, and for which services."""
-
-    at: float
-    services: tuple[str, ...] = field(default=())
 
 
 def retry_after(error: Exception) -> int | None:
@@ -418,13 +335,14 @@ class MusicProvider:
         self.art = AlbumArt(store, images)
         # How many keys the last cycle wrote (not counting the covers), for its log line and the tests.
         self.written = 0
-        self._top_fetched: dict[str, TopFetched] = {}
+        # When each device's top lists were last fetched.
+        self._top_fetched: dict[str, float] = {}
         self._full: dict[str, FullCycle] = {}
         # The devices whose last cycle found Spotify playing. A device whose fetch fails stays as it was, so one
         # hiccup doesn't slow the screen in the middle of a track.
         self._playing: set[str] = set()
-        # Service -> when it may be called again, after it answered 429.
-        self._backoff_until: dict[str, float] = {}
+        # When Spotify may be called again, after it answered 429.
+        self._backoff_until = float("-inf")
         # When the last cycle ran: the runner doesn't run one while nothing is subscribed, so a burst left from before
         # then would never end.
         self._cycled_at = float("-inf")
@@ -464,115 +382,89 @@ class MusicProvider:
             return 0
         # Only the subscribed ones (this shard's of `v1:sub:spotify`).
         asked = set(ids)
-        wanted = [want for want in targets if want.device_id in asked]
+        wanted = [device_id for device_id in targets if device_id in asked]
         # Forget the devices no longer wanted, so one switched back on gets its top lists at once.
-        wanted_ids = {w.device_id for w in wanted}
+        wanted_ids = set(wanted)
         self._top_fetched = {d: last for d, last in self._top_fetched.items() if d in wanted_ids}
         self._full = {d: last for d, last in self._full.items() if d in wanted_ids}
         self._playing &= wanted_ids
         written = 0
-        for want in wanted:
+        for device_id in wanted:
             try:
-                written += self._fetch_device(want)
+                written += self._fetch_device(device_id)
             except InternalApiError as e:
                 # Nothing of the device's is written or deleted: its keys stay until they lapse.
-                logger.warning("Music: skipping device %s this cycle: %s", want.device_id, e)
+                logger.warning("Music: skipping device %s this cycle: %s", device_id, e)
         logger.debug("Music: wrote %d keys for %d devices, and %d new covers", written, len(wanted), self.art.fetched)
         return written
 
-    def _top_due(self, want: Wanted, now: float) -> bool:
-        last = self._top_fetched.get(want.device_id)
-        return last is None or last.services != want.services or now - last.at >= TOP_INTERVAL_S
+    def _top_due(self, device_id: str, now: float) -> bool:
+        last = self._top_fetched.get(device_id)
+        return last is None or now - last >= TOP_INTERVAL_S
 
-    def _fetch_device(self, want: Wanted) -> int:
-        """Fetch one device's services and write its keys; return how many were written.
+    def _fetch_device(self, device_id: str) -> int:
+        """Fetch one device's Spotify and write its keys; return how many were written.
 
-        A full cycle fetches everything (the queue, Apple Music, the top lists when due) and is due every INTERVAL_S,
-        or when the track changes. A cycle in between, while Spotify plays, fetches only its position. Raises
-        InternalApiError, having written nothing, if the broker can't answer for the device.
+        A full cycle fetches everything (the queue, the top lists when due) and is due every INTERVAL_S, or when the
+        track changes. A cycle in between, while Spotify plays, fetches only its position. Raises InternalApiError,
+        having written nothing, if the broker can't answer for the device.
         """
         now = self.clock()
-        access = SpotifyAccess(self.client, want.device_id)
-        answer: dict | None = None
-        if SPOTIFY in want.services:
-            answer = self._fetch(functools.partial(spotify_playback, access), want.device_id, SPOTIFY, "position", now)
+        access = SpotifyAccess(self.client, device_id)
+        answer = self._fetch(functools.partial(spotify_playback, access), device_id, "position", now)
         answered_at = datetime.fromtimestamp(self.clock(), UTC)
-        last = self._full.get(want.device_id)
-        if last is not None and last.services == want.services and now - last.at < FULL_AFTER_S:
+        last = self._full.get(device_id)
+        if last is not None and now - last.at < FULL_AFTER_S:
             if answer is None:
-                # No position to add (not asked for, or the fetch failed, logged): the last cycle's keys stay.
+                # No position to add (the fetch failed, logged): the last cycle's keys stay.
                 return 0
             # The queue shows the track it was fetched at: a new one (or none) needs it again.
-            if track_id(answer) == current_track(last.parts):
-                return self._write_position(want, last, answer, answered_at)
-        return self._fetch_full(want, access, now, answer, answered_at)
+            if track_id(answer) == current_track(last.queue):
+                return self._write_position(device_id, last, answer, answered_at)
+        return self._fetch_full(device_id, access, now, answer, answered_at)
 
-    def _write_position(self, want: Wanted, last: FullCycle, answer: dict, answered_at: datetime) -> int:
+    def _write_position(self, device_id: str, last: FullCycle, answer: dict, answered_at: datetime) -> int:
         """Rewrite the player key with Spotify's new position and the last full cycle's data; return 1."""
         playback = playback_part(answer, answered_at)
         playing = bool(playback and playback["is_playing"])
         with self.store.pipeline(transaction=False) as pipe:
-            pipe.set(player_key(want.device_id), stored_player(last.fetched_at, last.parts, playback), ex=PLAYER_TTL_S)
-            self._write_pace(pipe, want.device_id, playing=playing)
+            pipe.set(player_key(device_id), stored_player(last.fetched_at, last.queue, playback), ex=PLAYER_TTL_S)
+            self._write_pace(pipe, device_id, playing=playing)
             pipe.execute()
-        self._queue_render_if_bursting(want.device_id, playing=playing)
+        self._queue_render_if_bursting(device_id, playing=playing)
         return 1
 
     def _fetch_full(
-        self, want: Wanted, access: SpotifyAccess, now: float, answer: dict | None, answered_at: datetime
+        self, device_id: str, access: SpotifyAccess, now: float, answer: dict | None, answered_at: datetime
     ) -> int:
-        """Fetch all of one device's services (and the top lists when due) and write its keys; return how many."""
+        """Fetch the device's queue (and its top lists when due) and write its keys; return how many."""
         fetched_at = datetime.fromtimestamp(now, UTC)
-        top_due = self._top_due(want, now)
-        player, top = self._fetch_services(want, access, now, top_due=top_due)
-        top_complete = set(top) == set(want.services)
-        if not player and not top:
+        top_due = self._top_due(device_id, now)
+        queue = self._fetch(functools.partial(spotify_queue, access), device_id, "player", now)
+        # Without the queue, the top lists would fail the same way (each call asks for the token Spotify wouldn't
+        # renew).
+        top = None
+        if queue is not None and top_due:
+            top = self._fetch(functools.partial(spotify_top, access), device_id, "top", now)
+        if queue is None:
             return 0
         playback = None if answer is None else playback_part(answer, answered_at)
         playing = bool(playback and playback["is_playing"])
-        if player:
-            # Before the player key, so a renderer never reads a track whose cover isn't stored yet.
-            self._keep_art(want.device_id, player)
+        # Before the player key, so a renderer never reads a track whose cover isn't stored yet.
+        self._keep_art(device_id, queue)
         with self.store.pipeline(transaction=False) as pipe:
-            if player:
-                pipe.set(player_key(want.device_id), stored_player(fetched_at, player, playback), ex=PLAYER_TTL_S)
-                if answer is not None:
-                    self._write_pace(pipe, want.device_id, playing=playing)
+            pipe.set(player_key(device_id), stored_player(fetched_at, queue, playback), ex=PLAYER_TTL_S)
+            if answer is not None:
+                self._write_pace(pipe, device_id, playing=playing)
             if top:
-                # Missing a service: written only if there's nothing there, as an older full copy is better. The
-                # next cycle tries again.
-                pipe.set(top_key(want.device_id), stored(fetched_at, top), ex=TOP_TTL_S, nx=not top_complete)
+                pipe.set(top_key(device_id), stored(fetched_at, top), ex=TOP_TTL_S)
             pipe.execute()
-        if player:
-            self._full[want.device_id] = FullCycle(now, want.services, player, fetched_at)
-        if top_due and top_complete:
-            self._top_fetched[want.device_id] = TopFetched(now, want.services)
-        if player and answer is not None:
-            self._queue_render_if_bursting(want.device_id, playing=playing)
-        return bool(player) + bool(top)
-
-    def _fetch_services(
-        self, want: Wanted, access: SpotifyAccess, now: float, *, top_due: bool
-    ) -> tuple[dict[str, dict], dict[str, dict]]:
-        """Return the device's player parts, and its top lists if `top_due`, of the services that could be fetched."""
-        player: dict[str, dict] = {}
-        top: dict[str, dict] = {}
-        if SPOTIFY in want.services:
-            spotify_part = self._fetch(functools.partial(spotify_queue, access), want.device_id, SPOTIFY, "player", now)
-            # Without it, its top lists would fail the same way (each call asks for the token Spotify wouldn't renew).
-            if spotify_part is not None:
-                player[SPOTIFY] = spotify_part
-                fetch_top = functools.partial(spotify_top, access)
-                if top_due and (top_part := self._fetch(fetch_top, want.device_id, SPOTIFY, "top", now)):
-                    top[SPOTIFY] = top_part
-        if APPLE_MUSIC in want.services:
-            # One fetch for both: the top lists come back with the plays the broker logs.
-            fetch_apple = functools.partial(apple_music_fetch, self.client, want.device_id, top=top_due)
-            if (apple := self._fetch(fetch_apple, want.device_id, APPLE_MUSIC, "player", now)) is not None:
-                player[APPLE_MUSIC], apple_top = apple
-                if apple_top is not None:
-                    top[APPLE_MUSIC] = apple_top
-        return player, top
+        self._full[device_id] = FullCycle(now, queue, fetched_at)
+        if top:
+            self._top_fetched[device_id] = now
+        if answer is not None:
+            self._queue_render_if_bursting(device_id, playing=playing)
+        return 1 + bool(top)
 
     def _queue_render_if_bursting(self, device_id: str, *, playing: bool) -> None:
         """Record whether the device is playing, and queue a render of its screen if it is or just stopped.
@@ -593,13 +485,13 @@ class MusicProvider:
         else:
             pipe.delete(key)
 
-    def _keep_art(self, device_id: str, player: dict[str, dict]) -> None:
-        """Store (or keep) the covers the device's player shows; a cover that fails only goes without.
+    def _keep_art(self, device_id: str, queue: dict) -> None:
+        """Store (or keep) the cover the device's player shows; a cover that fails only goes without.
 
         Raises RedisError if Redis can't be written, as the player key couldn't be either.
         """
         try:
-            self.art.keep(art_urls(player))
+            self.art.keep(art_urls(queue))
         except RedisError:
             raise
         except Exception as e:
@@ -608,13 +500,13 @@ class MusicProvider:
                 "Music: couldn't store device %s's covers: %s", device_id, error_reason(e), exc_info=without_text(e)
             )
 
-    def _fetch[T](self, fetcher: Callable[[], T], device_id: str, service: str, part: str, now: float) -> T | None:
-        """Return what `fetcher` gets for the device, or None (logged) if it raises or `service` is backing off.
+    def _fetch[T](self, fetcher: Callable[[], T], device_id: str, part: str, now: float) -> T | None:
+        """Return what `fetcher` gets from Spotify for the device; None (logged) if it raises or Spotify is backing off.
 
-        Raises InternalApiError, which ends the device's cycle: the broker failing isn't the service's failure.
+        Raises InternalApiError, which ends the device's cycle: the broker failing isn't Spotify's failure.
         """
-        if now < self._backoff_until.get(service, 0):
-            logger.debug("Music: skipping device %s's %s %s, rate-limited", device_id, service, part)
+        if now < self._backoff_until:
+            logger.debug("Music: skipping device %s's %s %s, rate-limited", device_id, SPOTIFY, part)
             return None
         try:
             return fetcher()
@@ -622,13 +514,13 @@ class MusicProvider:
             raise
         except Exception as e:
             if (wait := retry_after(e)) is not None:
-                self._backoff_until[service] = now + wait
-                logger.warning("Music: %s is rate-limiting the app (429); calling it again in %ds", service, wait)
+                self._backoff_until = now + wait
+                logger.warning("Music: %s is rate-limiting the app (429); calling it again in %ds", SPOTIFY, wait)
             else:
                 logger.error(  # noqa: TRY400 -- the traceback is there, without the text (see the module docstring)
                     "Music: couldn't fetch device %s's %s %s: %s",
                     device_id,
-                    service,
+                    SPOTIFY,
                     part,
                     error_reason(e),
                     exc_info=without_text(e),

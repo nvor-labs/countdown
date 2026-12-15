@@ -4,6 +4,7 @@ Ported from countdown-server's tests/clients/test_github.py, test_workflow_graph
 tests/services/test_developer.py, whose code moved here with the provider (countdown_providers.developer).
 """
 
+import hashlib
 import json
 from datetime import UTC, date, datetime, timedelta
 from unittest.mock import Mock, patch
@@ -14,8 +15,10 @@ import redis
 import requests
 import responses
 
+from countdown_api import models
 from countdown_providers.developer import ai_plans, github, workflow_graph
 from countdown_providers.developer import main as developer
+from countdown_shared.store import keys
 
 RECENT = (datetime.now(UTC) - timedelta(days=1)).isoformat()
 STALE = (datetime.now(UTC) - timedelta(days=90)).isoformat()
@@ -351,10 +354,29 @@ def test_etags_are_kept_an_hour_and_scoped_to_the_token():
         assert other.get("/user") == {"login": "bob"}
         assert responses.calls[1].request.headers["If-None-Match"] == '"first"'
         assert "If-None-Match" not in responses.calls[2].request.headers
-        assert all(0 < cache.ttl(key) <= 3600 for key in cache.scan_iter())
+        assert all(0 < cache.ttl(key) <= keys.GITHUB_ETAG_TTL_S for key in cache.scan_iter())
     finally:
         for api in (first, second, other):
             api.close()
+
+
+@responses.activate
+def test_etags_are_kept_under_the_contracts_key_as_its_model():
+    cache = fakeredis.FakeRedis()
+    responses.get(f"{github.API_URL}/user", json={"login": "alice"}, headers={"ETag": '"first"'})
+    api = github.Api("alice-pat", cache)
+    try:
+        api.get("/user")
+    finally:
+        api.close()
+    # The request's identity: the token's hash, the path, its parameters and whether the raw file was asked for.
+    identity = json.dumps([hashlib.sha256(b"alice-pat").hexdigest(), "/user", {}, False], sort_keys=True)
+    key = keys.github_etag(hashlib.sha256(identity.encode()).hexdigest())
+    assert key.startswith("v1:github-etag:")
+    assert [name.decode() for name in cache.scan_iter()] == [key]
+    stored = models.GitHubEtag.model_validate_json(cache.get(key))
+    assert (stored.etag, json.loads(stored.text)) == ('"first"', {"login": "alice"})
+    assert 0 < cache.ttl(key) <= keys.GITHUB_ETAG_TTL_S == 3600
 
 
 @responses.activate

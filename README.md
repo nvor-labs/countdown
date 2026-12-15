@@ -34,7 +34,7 @@ if it changed. Rendering is described in [How rendering works](docs/stateless-re
 validate fails the render and the screen keeps its frame; a field the broker adds is ignored.
 
 **API clients** (`*_client.py`, `api_registry.py`). Each API has an `AbstractClient` subclass: departures (TfL and
-Entur), Open-Meteo weather, Glowmarkt energy, Spotify and Apple Music, the developer panel and the notice board. They
+Entur), Open-Meteo weather, Glowmarkt energy, Spotify, the developer panel and the notice board. They
 read only the store, which the [providers](providers/README.md) and countdown-server's providers fill: the render calls no
 upstream API and holds no API token. A client whose key has expired returns a "Not available" panel; one that fails
 for another reason shows "Could not connect", and an API that isn't set up shows "Not configured". Redis not answering

@@ -1,1 +1,1 @@
-"""The music provider: what each screen's Spotify and Apple Music are playing, and their top lists."""
+"""The music provider: what each screen's Spotify is playing, and its top lists."""

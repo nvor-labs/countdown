@@ -18,12 +18,13 @@ A device whose token GitHub rate-limits isn't polled again until GitHub says (gi
 left as they are meanwhile.
 
 It writes its keys itself, each device's in one pipeline as soon as it's polled, and fetch() returns nothing for the
-runner to write: the render it queues must come after the write, and the runner's would come after fetch() returns.
-The value is the JSON countdown-server wrote, byte for byte (`fetched_at` as isoformat(), then the snapshot), which the
-store contract's StoredDeveloper reads. GitHub is read through an ETag cache in the store (`github-etag:<SHA-256>`, an
-hour), so the provider has a synchronous client of its own beside the runner's, for its worker thread: everything that
-talks to GitHub, the broker or Redis here is synchronous (requests, redis-py), so a cycle runs in one thread
-(asyncio.to_thread). All the shard's devices are one batch (batch_size), so the broker is asked once a cycle.
+runner to write: the render it queues must come after the write, and the runner's would come after fetch() returns. The
+value is the JSON countdown-server wrote, byte for byte (`fetched_at` as isoformat(), then the snapshot), which the
+store contract's StoredDeveloper reads. GitHub is read through an ETag cache in the store (`v1:github-etag:<SHA-256>`,
+keys.github_etag, an hour), so the provider has a synchronous client of its own beside the runner's, for its worker
+thread: everything that talks to GitHub, the broker or Redis here is synchronous (requests, redis-py), so a cycle runs
+in one thread (asyncio.to_thread). All the shard's devices are one batch (batch_size), so the broker is asked once a
+cycle.
 
 Nothing logged has a token or a failed request's text (which quotes its URL): the broker's errors by their own text
 (the method and the status), GitHub's by their reason (log_format.error_reason).

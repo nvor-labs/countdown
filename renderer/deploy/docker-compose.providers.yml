@@ -365,7 +365,7 @@ services:
         max-size: 10m
         max-file: "3"
 
-  # What each screen's Spotify and Apple Music are playing (v1:sub:spotify), with the tokens the broker gives it.
+  # What each screen's Spotify is playing (v1:sub:spotify), with the tokens the broker gives it.
   music:
     image: ghcr.io/nvorkinn/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-music

@@ -25,37 +25,20 @@ if TYPE_CHECKING:
 NOTE = chr(0xE405)
 MIC = chr(0xE029)
 SKIP_NEXT = chr(0xE044)
-HISTORY = chr(0xE889)
 
 # The cover at a given size: a square, or 0 wide if the track has none (a local file) or the store hadn't it.
 AlbumArt = Callable[[int], Image.Image]
 
 
-@dataclass(frozen=True)
-class Labels:
-    """What the now page calls its two parts, which differ by service: English, marked with N_()."""
-
-    now: str  # the track with the cover
-    next: str  # the one under it
-    badge: str  # the hero style's short badge for that one
-    next_icon: str  # its Material Symbols glyph
-
-
-SPOTIFY_LABELS = Labels(N_("Now playing"), N_("Up next"), N_("NEXT"), SKIP_NEXT)
-# Apple Music can't say what's playing or what's next, only what was played: the last track, and the one before it.
-APPLE_MUSIC_LABELS = Labels(N_("Last played"), N_("Earlier"), N_("EARLIER"), HISTORY)
+# What the now page calls its two parts: English, marked with N_(). The track with the cover, the one under it, and
+# the hero style's short badge for that one.
+NOW_PLAYING = N_("Now playing")
+UP_NEXT = N_("Up next")
+NEXT_BADGE = N_("NEXT")
 
 
 # The headings of the two top lists, by kind.
 TOP = {"tracks": N_("Top tracks"), "artists": N_("Top artists")}
-
-
-def _aside(column: int, period: str, service: str | None) -> str:
-    """Return what a top page's `column` (0 tracks, 1 artists) says beside its heading, translated.
-
-    The period; but when the area shows both services, the tracks' side says whose lists they are instead.
-    """
-    return _(service) if service and column == 0 else _(period)
 
 
 def _playing(queue: Queue) -> Track:
@@ -196,12 +179,11 @@ def airy_label(d: ScaledDraw, x: float, y: float, icon: str, text: str) -> float
     return x + 18 + label.getlength(text)
 
 
-def airy_now(  # noqa: PLR0913, PLR0917 -- every style's now page takes the same arguments
+def airy_now(
     queue: Queue,
     art: AlbumArt,
     width: int,
     height: int,
-    labels: Labels = SPOTIFY_LABELS,
     elapsed: timedelta | None = None,
 ) -> Image.Image:
     """Draw what's playing beside its cover, under a small-caps label, with what's up next below a hairline.
@@ -215,7 +197,7 @@ def airy_now(  # noqa: PLR0913, PLR0917 -- every style's now page takes the same
     x = cover_width + 18 if cover_width else 0
     room = width - x
     label = fitted_font(SANS_SEMI, 11)
-    airy_label(d, x, 12, NOTE, _(labels.now).upper())
+    airy_label(d, x, 12, NOTE, _(NOW_PLAYING).upper())
     aside = _length(track.duration_ms) if elapsed is None else _played(track.duration_ms, elapsed)
     d.text((width, 12), aside, "black", label, anchor="rm")
     title = _shrunk(track.name, SANS, 32, room)
@@ -231,7 +213,7 @@ def airy_now(  # noqa: PLR0913, PLR0917 -- every style's now page takes the same
     if queue.queue:
         next_y = 104 if elapsed is None else 101
         d.line((x, 86, width, 86), fill="black")
-        next_x = airy_label(d, x, next_y, labels.next_icon, _(labels.next).upper()) + 10
+        next_x = airy_label(d, x, next_y, SKIP_NEXT, _(UP_NEXT).upper()) + 10
         up_next, body = queue.queue[0], fitted_font(SANS, 15)
         text = truncate_to_fit(f"{up_next.name} · {_artists(up_next)}", body, width - next_x)
         d.text((next_x, next_y), text, "black", body, anchor="lm")
@@ -240,12 +222,11 @@ def airy_now(  # noqa: PLR0913, PLR0917 -- every style's now page takes the same
     return img
 
 
-def airy_wide(  # noqa: PLR0913, PLR0917 -- every style's now page takes the same arguments
+def airy_wide(
     queue: Queue,
     art: AlbumArt,
     width: int,
     height: int,
-    labels: Labels = SPOTIFY_LABELS,
     elapsed: timedelta | None = None,
 ) -> Image.Image:
     """Draw the now page wide: what's playing under its label, and past a hairline the coming tracks under theirs.
@@ -259,7 +240,7 @@ def airy_wide(  # noqa: PLR0913, PLR0917 -- every style's now page takes the sam
     x = cover_width + 18 if cover_width else 0
     right, next_x = _wide_cells(width, queue)
     room = right - x
-    airy_label(d, x, 12, NOTE, _(labels.now).upper())
+    airy_label(d, x, 12, NOTE, _(NOW_PLAYING).upper())
     aside = _length(track.duration_ms) if elapsed is None else _played(track.duration_ms, elapsed)
     d.text((right, 12), aside, "black", fitted_font(SANS_SEMI, 11), anchor="rm")
     title = _shrunk(track.name, SANS, 40, room)
@@ -271,7 +252,7 @@ def airy_wide(  # noqa: PLR0913, PLR0917 -- every style's now page takes the sam
     if next_x is not None:
         divider = right + WIDE_GAP
         d.line((divider, 12, divider, height - 16), fill="black")
-        airy_label(d, next_x, 12, labels.next_icon, _(labels.next).upper())
+        airy_label(d, next_x, 12, SKIP_NEXT, _(UP_NEXT).upper())
         d.line((next_x, 24, width, 24), fill="black")
         fonts = fitted_font(SANS_SEMI, 15), fitted_font(SANS, 13)
         _next_rows(d, queue, 46, (next_x, width), 30, fonts, height - 12)
@@ -280,9 +261,7 @@ def airy_wide(  # noqa: PLR0913, PLR0917 -- every style's now page takes the sam
     return img
 
 
-def airy_top(  # noqa: PLR0913, PLR0917 -- every style's top page takes the same arguments
-    period: str, tracks: list[Track], artists: list[Artist], width: int, height: int, service: str | None = None
-) -> Image.Image:
+def airy_top(period: str, tracks: list[Track], artists: list[Artist], width: int, height: int) -> Image.Image:
     """Draw the two top lists side by side, each under a small-caps label and a hairline."""
     img, d = _canvas(width, height)
     label = fitted_font(SANS_SEMI, 11)
@@ -293,8 +272,8 @@ def airy_top(  # noqa: PLR0913, PLR0917 -- every style's top page takes the same
         left = i * (column + gap)
         right = left + column
         airy_label(d, left, 8, NOTE if kind == "tracks" else MIC, _(TOP[kind]).upper())
-        if i == 1 or service:
-            aside = _aside(i, _("LAST {period}").format(period=_(period)), service)
+        if i == 1:
+            aside = _("LAST {period}").format(period=_(period))
             d.text((right, 8), aside.upper(), "black", label, anchor="rm")
         d.line((left, 19, right, 19), fill="black")
         y = 31
@@ -317,12 +296,11 @@ def _hero_header(d: ScaledDraw, left: float, right: float, icon: str, title: str
     d.line((left, 26, right, 26), fill="black", width=2)
 
 
-def hero_now(  # noqa: PLR0913, PLR0917 -- every style's now page takes the same arguments
+def hero_now(
     queue: Queue,
     art: AlbumArt,
     width: int,
     height: int,
-    labels: Labels = SPOTIFY_LABELS,
     elapsed: timedelta | None = None,
 ) -> Image.Image:
     """Draw what's playing beside its cover, the title big, with what's up next in a NEXT badge's row.
@@ -336,7 +314,7 @@ def hero_now(  # noqa: PLR0913, PLR0917 -- every style's now page takes the same
     x = cover_width + 14 if cover_width else 0
     room = width - x
     aside = _length(track.duration_ms) if elapsed is None else _played(track.duration_ms, elapsed)
-    _hero_header(d, x, width, NOTE, _(labels.now), aside)
+    _hero_header(d, x, width, NOTE, _(NOW_PLAYING), aside)
     title = _shrunk(track.name, BOLD, 26, room)
     d.text((x, 47), truncate_to_fit(track.name, title, room), "black", title, anchor="lm")
     subtitle = fitted_font(REGULAR, 14)
@@ -349,7 +327,7 @@ def hero_now(  # noqa: PLR0913, PLR0917 -- every style's now page takes the same
     )
     if queue.queue:
         y = 92 if elapsed is None else 88
-        badge, badge_font = _(labels.badge), fitted_font(BOLD, 12)
+        badge, badge_font = _(NEXT_BADGE), fitted_font(BOLD, 12)
         # At least 46 wide (NEXT's); a longer word widens it.
         badge_width = max(46, round(badge_font.getlength(badge)) + 12)
         d.rounded_rectangle((x, y, x + badge_width, y + 20), 4, outline="black", width=2)
@@ -370,12 +348,11 @@ def hero_now(  # noqa: PLR0913, PLR0917 -- every style's now page takes the same
     return img
 
 
-def hero_wide(  # noqa: PLR0913, PLR0917 -- every style's now page takes the same arguments
+def hero_wide(
     queue: Queue,
     art: AlbumArt,
     width: int,
     height: int,
-    labels: Labels = SPOTIFY_LABELS,
     elapsed: timedelta | None = None,
 ) -> Image.Image:
     """Draw the now page wide: what's playing under its header, and past a rule the coming tracks under theirs.
@@ -391,7 +368,7 @@ def hero_wide(  # noqa: PLR0913, PLR0917 -- every style's now page takes the sam
     right, next_x = _wide_cells(width, queue)
     room = right - x
     aside = _length(track.duration_ms) if elapsed is None else _played(track.duration_ms, elapsed)
-    _hero_header(d, x, right, NOTE, _(labels.now), aside)
+    _hero_header(d, x, right, NOTE, _(NOW_PLAYING), aside)
     title = _shrunk(track.name, BOLD, 33, room)
     d.text((x, 61), truncate_to_fit(track.name, title, room), "black", title, anchor="lm")
     by = fitted_font(MEDIUM, 18)
@@ -401,7 +378,7 @@ def hero_wide(  # noqa: PLR0913, PLR0917 -- every style's now page takes the sam
     if next_x is not None:
         divider = right + WIDE_GAP
         d.line((divider, 12, divider, height - 16), fill="black")
-        _hero_header(d, next_x, width, labels.next_icon, _(labels.next), "")
+        _hero_header(d, next_x, width, SKIP_NEXT, _(UP_NEXT), "")
         fonts = fitted_font(BOLD, 15), fitted_font(REGULAR, 13)
         _next_rows(d, queue, 50, (next_x, width), 30, fonts, height - 12)
     if elapsed is not None:
@@ -409,9 +386,7 @@ def hero_wide(  # noqa: PLR0913, PLR0917 -- every style's now page takes the sam
     return img
 
 
-def hero_top(  # noqa: PLR0913, PLR0917 -- every style's top page takes the same arguments
-    period: str, tracks: list[Track], artists: list[Artist], width: int, height: int, service: str | None = None
-) -> Image.Image:
+def hero_top(period: str, tracks: list[Track], artists: list[Artist], width: int, height: int) -> Image.Image:
     """Draw the two top lists side by side, number one big in a black badge and two to five under it."""
     img, d = _canvas(width, height)
     gap = 24
@@ -426,7 +401,7 @@ def hero_top(  # noqa: PLR0913, PLR0917 -- every style's top page takes the same
             right,
             NOTE if kind == "tracks" else MIC,
             _(TOP[kind]),
-            _aside(i, period, service) if i == 1 or service else "",
+            _(period) if i == 1 else "",
         )
         if not rows:
             continue
@@ -476,12 +451,11 @@ def _card(d: ScaledDraw, left: int, right: int, height: int, icon: str, title: s
     d.text((right - 11, 14), aside, "white", fitted_font(SANS_SEMI, 13), anchor="rm")
 
 
-def card_now(  # noqa: PLR0913, PLR0917 -- every style's now page takes the same arguments
+def card_now(
     queue: Queue,
     art: AlbumArt,
     width: int,
     height: int,
-    labels: Labels = SPOTIFY_LABELS,
     elapsed: timedelta | None = None,
 ) -> Image.Image:
     """Draw what's playing in a card, its cover inside, with what's up next under a dotted line.
@@ -493,7 +467,7 @@ def card_now(  # noqa: PLR0913, PLR0917 -- every style's now page takes the same
     img, d = _canvas(width, height)
     track = _playing(queue)
     aside = _length(track.duration_ms) if elapsed is None else _played(track.duration_ms, elapsed)
-    _card(d, 0, width, height, NOTE, _(labels.now), aside)
+    _card(d, 0, width, height, NOTE, _(NOW_PLAYING), aside)
     cover_width = _paste_cover(
         d, art, height - CARD_BAR - 14 - (0 if elapsed is None else CARD_BAR_ROOM), (8, CARD_BAR + 7)
     )
@@ -513,7 +487,7 @@ def card_now(  # noqa: PLR0913, PLR0917 -- every style's now page takes the same
         next_y = 100 if elapsed is None else 97
         for dot in range(x, width - 10, 4):
             d.point((dot, 84), fill="black")
-        d.text((x, next_y), labels.next_icon, "black", resized(google_symbols(), 18), anchor="lm")
+        d.text((x, next_y), SKIP_NEXT, "black", resized(google_symbols(), 18), anchor="lm")
         up_next, body = queue.queue[0], fitted_font(SANS, 14)
         text = truncate_to_fit(f"{up_next.name} · {_artists(up_next)}", body, room - 22)
         d.text((x + 22, next_y), text, "black", body, anchor="lm")
@@ -522,12 +496,11 @@ def card_now(  # noqa: PLR0913, PLR0917 -- every style's now page takes the same
     return img
 
 
-def card_wide(  # noqa: PLR0913, PLR0917 -- every style's now page takes the same arguments
+def card_wide(
     queue: Queue,
     art: AlbumArt,
     width: int,
     height: int,
-    labels: Labels = SPOTIFY_LABELS,
     elapsed: timedelta | None = None,
 ) -> Image.Image:
     """Draw the now page wide: what's playing in a card, its cover inside, and the coming tracks in a card beside it.
@@ -542,7 +515,7 @@ def card_wide(  # noqa: PLR0913, PLR0917 -- every style's now page takes the sam
     right, next_x = _wide_cells(width, queue)
     # The cards are 10 apart, where the other styles' divider is.
     right = width if next_x is None else right + WIDE_GAP - 5
-    _card(d, 0, right, height, NOTE, _(labels.now), aside)
+    _card(d, 0, right, height, NOTE, _(NOW_PLAYING), aside)
     cover_width = _paste_cover(
         d, art, height - CARD_BAR - 14 - (0 if elapsed is None else CARD_BAR_ROOM), (8, CARD_BAR + 7)
     )
@@ -556,7 +529,7 @@ def card_wide(  # noqa: PLR0913, PLR0917 -- every style's now page takes the sam
     d.text((x, 118), truncate_to_fit(track.album.name, album, room), "black", album, anchor="lm")
     if next_x is not None:
         left = right + 10
-        _card(d, left, width, height, labels.next_icon, _(labels.next), "")
+        _card(d, left, width, height, SKIP_NEXT, _(UP_NEXT), "")
         fonts = fitted_font(SANS_SEMI, 15), fitted_font(SANS, 13)
         _next_rows(d, queue, CARD_BAR + 22, (left + 10, width - 11), 30, fonts, height - 14)
     if elapsed is not None:
@@ -564,9 +537,7 @@ def card_wide(  # noqa: PLR0913, PLR0917 -- every style's now page takes the sam
     return img
 
 
-def card_top(  # noqa: PLR0913, PLR0917 -- every style's top page takes the same arguments
-    period: str, tracks: list[Track], artists: list[Artist], width: int, height: int, service: str | None = None
-) -> Image.Image:
+def card_top(period: str, tracks: list[Track], artists: list[Artist], width: int, height: int) -> Image.Image:
     """Draw the two top lists side by side, a card each."""
     img, d = _canvas(width, height)
     gap = 10
@@ -575,7 +546,7 @@ def card_top(  # noqa: PLR0913, PLR0917 -- every style's top page takes the same
     for i, (kind, rows) in enumerate(_columns(tracks, artists)):
         left = round(i * (column + gap))
         right = round(left + column)
-        _card(d, left, right, height, NOTE if kind == "tracks" else MIC, _(TOP[kind]), _aside(i, period, service))
+        _card(d, left, right, height, NOTE if kind == "tracks" else MIC, _(TOP[kind]), _(period))
         y = CARD_BAR + 13
         for rank, (name, by) in enumerate(rows, 1):
             if y + 7 > height - 2:
@@ -589,13 +560,12 @@ def card_top(  # noqa: PLR0913, PLR0917 -- every style's top page takes the same
 class NowPage(Protocol):
     """Draws what's playing; its last argument is how far into the track the player is, None for no progress bar."""
 
-    def __call__(  # noqa: PLR0913, PLR0917 -- every style's now page takes the same arguments
+    def __call__(
         self,
         queue: Queue,
         art: AlbumArt,
         width: int,
         height: int,
-        labels: Labels = ...,
         elapsed: timedelta | None = ...,
         /,
     ) -> Image.Image:
@@ -604,16 +574,15 @@ class NowPage(Protocol):
 
 
 class TopPage(Protocol):
-    """Draws the top tracks and artists over `period`, naming the service if it's given."""
+    """Draws the top tracks and artists over `period`."""
 
-    def __call__(  # noqa: PLR0913, PLR0917 -- every style's top page takes the same arguments
+    def __call__(
         self,
         period: str,
         tracks: list[Track],
         artists: list[Artist],
         width: int,
         height: int,
-        service: str | None = ...,
         /,
     ) -> Image.Image:
         """Draw the page."""

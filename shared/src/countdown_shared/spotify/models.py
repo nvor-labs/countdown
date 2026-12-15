@@ -40,8 +40,7 @@ class Track(BaseModel):
     artists: list[Artist]
     name: str
     duration_ms: MillisecondTimedelta
-    # Spotify's track id: what a Playback names the track its position belongs to. Missing for a local file, and for
-    # Apple Music's tracks, which have none.
+    # Spotify's track id: what a Playback names the track its position belongs to. Missing for a local file.
     id: str | None = None
 
 
@@ -61,7 +60,7 @@ class Playback(BaseModel):
     """Where Spotify's player was in a track, from its /me/player/currently-playing as of `fetched_at`.
 
     The music provider fetches this far more often than the queue while something plays, so it has a time of its own,
-    which may be newer than the queue's (`StoredPlayer.fetched_at`). Apple Music has no position.
+    which may be newer than the queue's (`StoredPlayer.fetched_at`).
     """
 
     fetched_at: AwareDatetime

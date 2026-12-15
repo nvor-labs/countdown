@@ -108,8 +108,7 @@ turned on. Like the other providers they're in no compose profile, so every depl
 `tests/test_provider_compose.py` checks that, and the image's smoke test (`tests.yml`) runs their console scripts in
 every PR.
 
-They need countdown-server v3.139.0 or later on the same host: it serves the internal API on `127.0.0.1:5001` and lists
-the screens that show only Apple Music in `v1:sub:spotify`, which `music` reads.
+They need countdown-server v3.139.0 or later on the same host: it serves the internal API on `127.0.0.1:5001`.
 
 Each gets `stop_grace_period: 60s`: SIGTERM lets the batch in progress finish, and each runs its whole shard as one
 batch, making several requests per device that may each take up to 10 s.

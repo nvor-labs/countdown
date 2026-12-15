@@ -153,7 +153,6 @@ def test_the_renderers_read_the_broker_providers_data(client):
     client.set(keys.developer(device_id), json.dumps(fixtures.load("developer.json")))
     player = reader.read(client, keys.spotify(device_id), StoredPlayer)
     assert player.spotify.currently_playing is not None
-    assert player.apple_music.currently_playing is not None
     top = reader.read(client, keys.spotify_top(device_id), StoredTop)
     assert set(top.spotify) == {"long_term", "short_term"}
     assert developer.read(client, device_id).github is not None
@@ -163,6 +162,17 @@ def test_the_renderers_read_the_broker_providers_data(client):
     assert [p.status for p in parcels.read(client, device_id).parcels] == [
         p["status"] for p in parcel_list["value"]["parcels"]
     ]
+
+
+def test_the_music_keys_an_older_provider_wrote_with_an_apple_music_part_still_read():
+    """The keys in Redis when this release lands have an `apple_music` part (null, or Apple Music's): it's ignored."""
+    client = fakeredis.FakeRedis(decode_responses=True)
+    player, top = fixtures.load("music_player.json"), fixtures.load("music_top.json")
+    client.set(keys.spotify("abc"), json.dumps(player | {"apple_music": player["spotify"]}))
+    client.set(keys.spotify_top("abc"), json.dumps(top | {"apple_music": None}))
+
+    assert reader.read(client, keys.spotify("abc"), StoredPlayer) == StoredPlayer.model_validate(player)
+    assert reader.read(client, keys.spotify_top("abc"), StoredTop) == StoredTop.model_validate(top)
 
 
 def test_the_spotify_area_reads_the_covers_by_their_urls_key():
