@@ -69,6 +69,11 @@ jobs:
           # dial-stdio` for every container it starts or waits on, and that burst of logins can exceed the host's
           # sshd MaxStartups, which resets the excess (v1.28.0's deploy failed that way, with every container up).
           printf 'Host *\n  IdentityFile ~/.ssh/id_deploy\n  IdentitiesOnly yes\n  ControlMaster auto\n  ControlPath ~/.ssh/cm-%%C\n  ControlPersist 10m\n  ServerAliveInterval 15\n' > ~/.ssh/config
+          # Open the shared connection now, before docker compose's burst. With ControlMaster auto alone, the burst's
+          # first logins all find no master yet and each log in on its own, so MaxStartups could still reset some
+          # (v2.90.0's and v2.92.0's promotions failed that way). It stays up in the background for the later steps.
+          ssh -fNM -- "${DOCKER_HOST#ssh://}"
+          ssh -O check -- "${DOCKER_HOST#ssh://}"
       # The shared action: renderer/deploy/secrets-map.json (the release's) says what this environment needs and where
       # each value is in OpenBao. It logs in with the job's OIDC token as the environment's role, which is bound to this
       # repository and the job's environment (cloud-stack's openbao/roles.json), so dev's role can't read production's
