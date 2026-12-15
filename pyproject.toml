@@ -152,11 +152,13 @@ exclude = ["api"]
 [[tool.ty.overrides]]
 # The tests read Optional results without narrowing them first (a None fails the test anyway), build models from
 # loose dicts and literals that pydantic coerces, and monkeypatch methods. Those are what these rules flag there;
-# the packages are checked with every rule.
+# the packages are checked with every rule. (ty 0.0.100 split union attributes out of unresolved-attribute, now
+# missing-attribute, into missing-union-attribute: the unnarrowed Optional reads are that one.)
 include = ["tests/**"]
 
 [tool.ty.overrides.rules]
-unresolved-attribute = "ignore"
+missing-attribute = "ignore"
+missing-union-attribute = "ignore"
 invalid-argument-type = "ignore"
 not-subscriptable = "ignore"
 not-iterable = "ignore"
