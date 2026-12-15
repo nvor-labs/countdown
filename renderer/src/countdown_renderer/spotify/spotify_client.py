@@ -1,11 +1,8 @@
 """The Spotify area's client: it rotates between what's playing and the listener's top tracks and artists.
 
-It shows Spotify, Apple Music, or both: Spotify while it's playing, else what was last played on Apple Music, with
-their top lists taking turns.
-
-They're read from the store, from what the broker's music provider wrote there (countdown_shared.store.music) with the
-broker's own tokens, so this renderer never calls the services or the broker for them. The playing track's cover too:
-the provider stores the image (keys.album_art), so the renderer never calls the services' image hosts either.
+They're read from the store, from what the music provider wrote there (countdown_shared.store.music) with the broker's
+own tokens, so this renderer never calls Spotify or the broker for them. The playing track's cover too: the provider
+stores the image (keys.album_art), so the renderer never calls Spotify's image hosts either.
 """
 
 import logging
@@ -17,12 +14,11 @@ from redis.exceptions import RedisError
 from countdown_renderer import rotation
 from countdown_renderer.abstract_client import AbstractClient
 from countdown_renderer.spotify.spotify_panel import SpotifyPanel
-from countdown_renderer.spotify.spotify_styles import APPLE_MUSIC_LABELS, SPOTIFY_LABELS
 from countdown_renderer.spotify.spotify_top_panel import SpotifyTopPanel
 from countdown_renderer.style import panel_style
 from countdown_shared.i18n import N_
 from countdown_shared.store import keys, reader
-from countdown_shared.store.music import StoredPlayer, StoredTop, TopLists, art_image
+from countdown_shared.store.music import StoredPlayer, StoredTop, art_image
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -30,69 +26,39 @@ if TYPE_CHECKING:
 
     from countdown_api.models import EpaperConfig
     from countdown_renderer.panel import Panel
-    from countdown_renderer.spotify.spotify_styles import Labels
     from countdown_renderer.style import Style
-    from countdown_shared.spotify.models import Album, Queue
+    from countdown_shared.spotify.models import Album
 
 logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
-class MusicService:
-    """One of the services the Spotify area can show: what it's called, and where its part of the store is."""
-
-    name: str  # English, marked with N_()
-    labels: Labels
-    # Its part of what the broker's music provider stores (countdown_shared.store.music).
-    stored_as: str
-
-
-SPOTIFY = MusicService(N_("Spotify"), SPOTIFY_LABELS, "spotify")
-# Apple Music has no now playing, queue or top lists, so the broker hands over the last played track and the ones
-# before it, and top lists it counts from the plays it has seen since the listener connected.
-APPLE_MUSIC = MusicService(N_("Apple Music"), APPLE_MUSIC_LABELS, "apple_music")
-
-
-@dataclass(frozen=True)
 class MusicSettings:
-    """What the Spotify area is built with: which services the config switches on, and the style to draw it in."""
+    """What the Spotify area is built with: whether the config switches it on, and the style to draw it in."""
 
     spotify: bool
-    apple_music: bool = False
     style: Style = "hero"
 
     @classmethod
     def from_config(cls, config: EpaperConfig) -> MusicSettings:
-        """Take the switches from the broker's config, and its style."""
-        return cls(
-            spotify=config.spotify.enabled,
-            apple_music=config.apple_music.enabled,
-            style=panel_style(config),
-        )
+        """Take the switch from the broker's config, and its style."""
+        return cls(spotify=config.spotify.enabled, style=panel_style(config))
 
     @property
     def enabled(self) -> bool:
-        """Whether either service is on, and so the area shown."""
-        return self.spotify or self.apple_music
-
-    @property
-    def services(self) -> tuple[MusicService, ...]:
-        """The services switched on, Spotify (the live one) first."""
-        return tuple(service for service, on in ((SPOTIFY, self.spotify), (APPLE_MUSIC, self.apple_music)) if on)
+        """Whether Spotify is on, and so the area shown."""
+        return self.spotify
 
 
 @dataclass(frozen=True)
-class Page:
-    """One of the pages the Spotify area rotates through: the player, or one service's top lists over a period.
+class TopPeriod:
+    """One of the top pages the Spotify area visits: its lists over Spotify's time range, and the period it shows as.
 
     A page with nothing to show gives way to the next one.
     """
 
-    # None for the player, which asks every service.
-    service: MusicService | None = None
-    # Spotify's time range for the top lists, and the period it shows as.
-    time_range: str = ""
-    period: str = ""
+    time_range: str
+    period: str
 
 
 PERIODS = (("long_term", N_("12 months")), ("short_term", N_("4 weeks")))
@@ -108,35 +74,29 @@ TOP_WHEN_IDLE_S = 60
 TOP_WHEN_IDLE_EVERY_S = 1800
 
 
-def pages(services: tuple[MusicService, ...]) -> tuple[Page, ...]:
-    """Return the pages in turn: the player before each top page, each period's top lists one service after another."""
-    return tuple(
-        page
-        for time_range, period in PERIODS
-        for service in services
-        for page in (Page(), Page(service, time_range, period))
-    )
+# The top pages, in the turn they visit in.
+TOP_PERIODS = tuple(TopPeriod(time_range, period) for time_range, period in PERIODS)
 
 
 class NoStoredMusicError(reader.NoStoredDataError):
-    """The store has nothing for one of the device's services: the music provider is down, or hasn't got to it yet.
+    """The store has nothing of the device's Spotify: the music provider is down, or hasn't got to it yet.
 
     Raised so the panel says it's not available, rather than show what was playing before the key expired.
     """
 
 
 class SpotifyClient(AbstractClient[MusicSettings]):
-    """Now playing and top tracks/artists, from Spotify, Apple Music or both, read from the store.
+    """Now playing and top tracks/artists from Spotify, read from the store.
 
-    countdown-server's music provider calls the services server-side, so this renderer never holds a token; it reads the
-    keys of the screen `device_id`.
+    The music provider calls Spotify with the broker's tokens, so this renderer never holds a token; it reads the keys
+    of the screen `device_id`.
     """
 
     panel_title = N_("Spotify")
     panel_logo = "spotify_logo.png"
 
     def __init__(self, device_id: str, config: MusicSettings) -> None:
-        """`device_id`: this screen, whose keys it reads; `config`: the services and style.
+        """`device_id`: this screen, whose keys it reads; `config`: the switch and the style.
 
         Raises without a store.
         """
@@ -144,7 +104,6 @@ class SpotifyClient(AbstractClient[MusicSettings]):
         self.store = reader.require_store()
         # The covers are image files, which the store's own client can't hand back (it decodes values as text).
         self.art_store = reader.binary_store()
-        self.pages = pages(config.services)
 
     def _initialise(self) -> None:
         pass
@@ -184,24 +143,18 @@ class SpotifyClient(AbstractClient[MusicSettings]):
             return True
 
     def _idle_visit(self) -> Panel | None:
-        """Return the page visiting while nothing plays, else the one after if it has nothing; None if neither has.
+        """Return the top page visiting while nothing plays, else the one after if it has nothing; None if neither has.
 
-        The pages visit in turn, a new one each TOP_WHEN_IDLE_EVERY_S: the top lists, and with Apple Music on, the
-        player too, as Apple Music has no now playing and its last played would otherwise never show.
+        The top pages visit in turn, a new one each TOP_WHEN_IDLE_EVERY_S.
         """
-        visits = self.pages if APPLE_MUSIC in self.config.services else [p for p in self.pages if p.service]
-        first = int(rotation.now().timestamp() // TOP_WHEN_IDLE_EVERY_S) % len(visits)
+        first = int(rotation.now().timestamp() // TOP_WHEN_IDLE_EVERY_S) % len(TOP_PERIODS)
         for offset in range(2):
-            page = visits[(first + offset) % len(visits)]
-            panel = self.update_player() if page.service is None else self.update_top(page)
-            if panel:
+            if panel := self.update_top(TOP_PERIODS[(first + offset) % len(TOP_PERIODS)]):
                 return panel
         return None
 
     def _is_playing(self) -> bool:
         """Whether Spotify is playing a track right now, by the position the provider last read (Playback)."""
-        if SPOTIFY not in self.config.services:
-            return False
         try:
             stored = self._read_store(StoredPlayer, keys.spotify)
         except NoStoredMusicError:
@@ -213,7 +166,7 @@ class SpotifyClient(AbstractClient[MusicSettings]):
             and stored.spotify_playback.is_playing_now(track, rotation.now())
         )
 
-    def _top_visit(self, at: datetime) -> Page | None:
+    def _top_visit(self, at: datetime) -> TopPeriod | None:
         """Return the top page to visit at `at` while playing, or None to stay on the player.
 
         The last TOP_WHILE_PLAYING_S of every TOP_EVERY_S, each time the next of the top pages.
@@ -221,29 +174,27 @@ class SpotifyClient(AbstractClient[MusicSettings]):
         seconds = at.timestamp()
         if seconds % TOP_EVERY_S < TOP_EVERY_S - TOP_WHILE_PLAYING_S:
             return None
-        tops = [page for page in self.pages if page.service is not None]
-        return tops[int(seconds // TOP_EVERY_S) % len(tops)]
+        return TOP_PERIODS[int(seconds // TOP_EVERY_S) % len(TOP_PERIODS)]
 
     def update_player(self) -> Panel | None:
-        """What's playing on Spotify, else what was last played on Apple Music; None if neither has anything.
+        """What's playing on Spotify, with what's next; None if nothing is.
 
-        Each with what's next (or, for Apple Music, what was played before). Spotify's also gets where the player was
-        in the track (the panel draws a progress bar from it if it is the playing track's).
+        With where the player was in the track (the panel draws a progress bar from it if it is the playing track's).
+        Raises NoStoredMusicError if the store has no queue (the provider couldn't fetch it).
         """
         stored = self._read_store(StoredPlayer, keys.spotify)
-        for service in self.config.services:
-            queue = _stored_queue(stored, service)
-            if queue.currently_playing is not None:
-                # Only Spotify says how far into the track it is; Apple Music has no position.
-                playback = stored.spotify_playback if service is SPOTIFY else None
-                return SpotifyPanel(
-                    queue,
-                    self.style,
-                    service.labels,
-                    self._read_art(queue.currently_playing.album),
-                    playback,
-                )
-        return None
+        queue = stored.spotify
+        if queue is None:
+            msg = "No Spotify queue in the store"
+            raise NoStoredMusicError(msg)
+        if queue.currently_playing is None:
+            return None
+        return SpotifyPanel(
+            queue,
+            self.style,
+            art=self._read_art(queue.currently_playing.album),
+            playback=stored.spotify_playback,
+        )
 
     def _read_art(self, album: Album) -> bytes | None:
         """Return the album's cover from the store, the image file's bytes; None if there's none to draw.
@@ -265,21 +216,20 @@ class SpotifyClient(AbstractClient[MusicSettings]):
         # A binary store (decode_responses=False), so bytes.
         return cast("bytes | None", art)
 
-    def update_top(self, page: Page) -> Panel | None:
-        """Read the page's service's top five tracks and artists over its period; None if both are empty.
+    def update_top(self, page: TopPeriod) -> Panel | None:
+        """Read the top five tracks and artists over the page's period; None if both are empty.
 
-        Apple Music's are, until the broker has seen some plays. With both services on, the page names its own.
+        Raises NoStoredMusicError if the store has no top lists over its time range.
         """
-        if page.service is None:
-            msg = "The player's page has no top lists"
-            raise ValueError(msg)
         stored = self._read_store(StoredTop, keys.spotify_top)
-        lists = _stored_top(stored, page.service, page.time_range)
+        lists = (stored.spotify or {}).get(page.time_range)
+        if lists is None:
+            msg = f"No {page.time_range} top lists for Spotify in the store"
+            raise NoStoredMusicError(msg)
         tracks, artists = lists.tracks.items, lists.artists.items
         if not tracks and not artists:
             return None
-        service = page.service.name if len(self.config.services) > 1 else None
-        return SpotifyTopPanel(page.period, tracks, artists, self.style, service)
+        return SpotifyTopPanel(page.period, tracks, artists, self.style)
 
     def _read_store[S: (StoredPlayer, StoredTop)](self, model: type[S], key: Callable[[str], str]) -> S:
         """Read this device's `key` as `model`.
@@ -291,33 +241,3 @@ class SpotifyClient(AbstractClient[MusicSettings]):
             msg = f"No music in the store under {key(self.device_id)}"
             raise NoStoredMusicError(msg)
         return stored
-
-
-def _stored_queue(stored: StoredPlayer, service: MusicService) -> Queue:
-    """Return `service`'s stored queue; raises NoStoredMusicError if there's none (the provider couldn't fetch it)."""
-    queue = getattr(stored, service.stored_as)
-    if queue is None:
-        msg = f"No {service.name} queue in the store"
-        raise NoStoredMusicError(msg)
-    return queue
-
-
-def _stored_top(stored: StoredTop, service: MusicService, time_range: str) -> TopLists:
-    """Return `service`'s stored top lists over `time_range`; raises NoStoredMusicError if there are none."""
-    lists = (getattr(stored, service.stored_as) or {}).get(time_range)
-    if lists is None:
-        msg = f"No {time_range} top lists for {service.name} in the store"
-        raise NoStoredMusicError(msg)
-    return lists
-
-
-class AppleMusicClient(SpotifyClient):
-    """The Spotify area with only Apple Music on: the same, but its messages name Apple Music, not Spotify."""
-
-    panel_title = N_("Apple Music")
-    panel_logo = None
-
-
-def music_client_class(config: MusicSettings) -> type[SpotifyClient]:
-    """Return the client for the services the Spotify area is configured to show."""
-    return AppleMusicClient if config.services == (APPLE_MUSIC,) else SpotifyClient

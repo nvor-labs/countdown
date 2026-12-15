@@ -33,7 +33,6 @@ from countdown_renderer.rendering import render, stops_fitting
 from countdown_renderer.rendering.screen import DEFAULT_CANVAS, Canvas, Screen
 from countdown_renderer.spotify.spotify_client import SpotifyClient
 from countdown_renderer.spotify.spotify_panel import SpotifyPanel
-from countdown_renderer.spotify.spotify_styles import APPLE_MUSIC_LABELS
 from countdown_renderer.spotify.spotify_top_panel import SpotifyTopPanel
 from countdown_renderer.system_screens import pairing_code_panel
 from countdown_renderer.system_screens.empty_panel import EmptyPanel
@@ -786,29 +785,6 @@ def test_spotify_styles(snapshot, style, page):
 def test_spotify_styles_on_a_portrait_screen(snapshot, style, page):
     img = _draw_portrait(_panels(_bus_and_tube_arrivals(), spotify=_spotify_page(page, style)))
     snapshot.assert_matches(f"screen_portrait_spotify_{style}_{page}", img)
-
-
-@pytest.mark.parametrize("style", SPOTIFY_STYLES)
-def test_apple_music_now(snapshot, style):
-    """Apple Music's now page: the last played track, with the one before it, labelled for what they are."""
-    panel = SpotifyPanel(SPOTIFY_QUEUE, style, APPLE_MUSIC_LABELS, _cover_art_bytes())
-    img = _draw_portrait(_panels(_bus_and_tube_arrivals(), spotify=panel))
-    snapshot.assert_matches(f"screen_portrait_apple_music_{style}_now", img)
-
-
-def test_apple_music_now_on_a_landscape_screen(snapshot):
-    """Its labels in the narrower area beside the energy chart."""
-    panel = SpotifyPanel(SPOTIFY_QUEUE, "hero", APPLE_MUSIC_LABELS, _cover_art_bytes())
-    snapshot.assert_matches("screen_apple_music_hero_now", _draw(_panels(_bus_and_tube_arrivals(), spotify=panel)))
-
-
-@pytest.mark.parametrize("style", SPOTIFY_STYLES)
-def test_apple_music_top_beside_spotify(snapshot, style):
-    """With both services on, a top page says whose lists they are."""
-    top = _spotify_page("top", style)
-    top.service = "Apple Music"
-    img = _draw_portrait(_panels(_bus_and_tube_arrivals(), spotify=top))
-    snapshot.assert_matches(f"screen_portrait_apple_music_{style}_top", img)
 
 
 @pytest.mark.parametrize("period", [WeatherPeriod.NOW, WeatherPeriod.TONIGHT, WeatherPeriod.TOMORROW])

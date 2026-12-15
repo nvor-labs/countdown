@@ -1,4 +1,4 @@
-"""The Spotify area's now playing page: the cover, the track, and what's up next (for Apple Music, last played)."""
+"""The Spotify area's now playing page: the cover, the track, and what's up next."""
 
 import io
 import logging
@@ -8,12 +8,11 @@ from PIL import Image, ImageDraw, ImageOps
 
 from countdown_renderer import moment
 from countdown_renderer.panel import Panel
-from countdown_renderer.spotify.spotify_styles import SPOTIFY_LABELS, STYLES
+from countdown_renderer.spotify.spotify_styles import STYLES
 
 if TYPE_CHECKING:
     from datetime import datetime, timedelta
 
-    from countdown_renderer.spotify.spotify_styles import Labels
     from countdown_renderer.style import Style
     from countdown_renderer.utils.clock import ClockFormat
     from countdown_shared.spotify.models import Playback, Queue
@@ -35,29 +34,26 @@ class SpotifyPanel(Panel):
 
     scales = True
 
-    def __init__(  # noqa: PLR0913, PLR0917 -- the page's parts, each optional after the queue
+    def __init__(
         self,
         queue: Queue,
         style: Style = "hero",
-        labels: Labels = SPOTIFY_LABELS,
         art: bytes | None = None,
         playback: Playback | None = None,
         now: datetime | None = None,
     ) -> None:
-        """`queue`: the player's, with something playing; `style`: how to draw it; `labels`: what to call its parts.
+        """`queue`: the player's, with something playing; `style`: how to draw it.
 
-        Apple Music's (APPLE_MUSIC_LABELS) has the last played track in place of what's playing, and the ones before
-        it in place of what's next. `art`: the playing track's cover, an image file's bytes as the store holds it
-        (keys.album_art); None draws the page without one, as for a local file, which has none.
+        `art`: the playing track's cover, an image file's bytes as the store holds it (keys.album_art); None draws the
+        page without one, as for a local file, which has none.
 
-        `playback`: where Spotify's player was in the track (None for Apple Music, and when the store has none). The
-        page draws a progress bar from it as of `now` (default: the render's, core.moment), but only if it is the
-        playing track's position; a position of another track draws no bar rather than a wrong one. A paused track's
-        cover is faded, with a pause symbol over it.
+        `playback`: where Spotify's player was in the track (None when the store has none). The page draws a progress
+        bar from it as of `now` (default: the render's, core.moment), but only if it is the playing track's position;
+        a position of another track draws no bar rather than a wrong one. A paused track's cover is faded, with a pause
+        symbol over it.
         """
         self.queue = queue
         self.style = style
-        self.labels = labels
         self.art = art
         self.playback = playback
         self.now = now
@@ -69,7 +65,6 @@ class SpotifyPanel(Panel):
             self._cover,
             image_width,
             image_height,
-            self.labels,
             self._elapsed(),
         )
 
@@ -95,7 +90,7 @@ class HdSpotifyPanel(SpotifyPanel):
     @classmethod
     def of(cls, panel: SpotifyPanel) -> Self:
         """Return `panel`'s page, drawn the HD screen's way."""
-        return cls(panel.queue, panel.style, panel.labels, panel.art, panel.playback, panel.now)
+        return cls(panel.queue, panel.style, panel.art, panel.playback, panel.now)
 
     @override
     def render(self, image_width: int, image_height: int, *, clock_format: ClockFormat = "24h") -> Image.Image:
@@ -104,7 +99,6 @@ class HdSpotifyPanel(SpotifyPanel):
             self._cover,
             image_width,
             image_height,
-            self.labels,
             self._elapsed(),
         )
 

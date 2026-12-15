@@ -8,12 +8,12 @@ import logging
 
 import pytest
 import responses
-from config_factory import make_config, stops, with_apple_music
+from config_factory import broker_payload, make_config, stops
 from test_utils import TEST_DEVICE_ID
 from weather_factory import forecast_json
 
 from countdown_api import fixtures
-from countdown_api.models import Glowmarkt
+from countdown_api.models import EpaperConfig, Glowmarkt
 from countdown_renderer.abstract_client import AbstractClient, ClientStatus
 from countdown_renderer.api_registry import (
     ApiRegistry,
@@ -26,13 +26,7 @@ from countdown_renderer.departures.departures_client import DeparturesClient, De
 from countdown_renderer.developer.developer_client import DeveloperClient, DeveloperSettings
 from countdown_renderer.glow.glow_client import GlowClient
 from countdown_renderer.notices.notice_board_client import NoticeBoardClient, NoticeBoardSettings
-from countdown_renderer.spotify.spotify_client import (
-    APPLE_MUSIC,
-    SPOTIFY,
-    AppleMusicClient,
-    MusicSettings,
-    SpotifyClient,
-)
+from countdown_renderer.spotify.spotify_client import MusicSettings, SpotifyClient
 from countdown_renderer.system_screens.message_panel import MessagePanel
 from countdown_renderer.weather.weather_client import WeatherClient, WeatherSettings
 from countdown_shared.store import keys, reader
@@ -188,9 +182,8 @@ def test_the_developer_panel_is_off_unless_the_broker_switches_it_on():
     assert is_enabled(switched_on)
 
 
-def test_the_music_is_on_with_either_service():
+def test_the_music_is_on_with_spotify():
     assert is_enabled(MusicSettings(spotify=True))
-    assert is_enabled(MusicSettings(spotify=False, apple_music=True))
     assert not is_enabled(MusicSettings(spotify=False))
 
 
@@ -238,21 +231,17 @@ def test_the_enabled_clients_are_built():
     }
 
 
-def test_apple_music_alone_builds_its_client_and_with_spotify_too_the_spotify_one():
-    alone = ApiRegistry(TEST_DEVICE_ID, with_apple_music(make_config(spotify={"enabled": False})))
-    both = ApiRegistry(TEST_DEVICE_ID, with_apple_music(make_config(spotify={"enabled": True})))
+@pytest.mark.parametrize("spotify", [True, False])
+def test_an_apple_music_section_an_older_broker_still_sends_switches_nothing_on(spotify):
+    """Until countdown-server drops Apple Music too, its configs keep an `apple_music` section: it is ignored."""
+    config = EpaperConfig.model_validate(
+        broker_payload(spotify={"enabled": spotify}) | {"apple_music": {"enabled": True}}
+    )
 
-    assert type(alone.clients["spotify"]) is AppleMusicClient
-    assert type(both.clients["spotify"]) is SpotifyClient
-    assert both.clients["spotify"].config.services == (SPOTIFY, APPLE_MUSIC)
+    registry = ApiRegistry(TEST_DEVICE_ID, config)
 
-
-def test_apple_musics_area_says_whose_service_could_not_connect():
-    registry = ApiRegistry(TEST_DEVICE_ID, with_apple_music(make_config(spotify={"enabled": False})))
-
-    panel = registry.panels({})["spotify"]
-
-    assert (panel.title, panel.message) == ("Apple Music", "Could not connect")
+    assert section_for("spotify", config) == MusicSettings(spotify=spotify)
+    assert type(registry.clients.get("spotify")) is (SpotifyClient if spotify else type(None))
 
 
 def source_names(registry: ApiRegistry) -> list[str]:

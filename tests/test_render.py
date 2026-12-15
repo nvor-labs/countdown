@@ -113,6 +113,28 @@ def test_the_recorded_cases_cover_each_kind_of_screen():
     assert len({case["etag"] for case in CASES}) == len(CASES)
 
 
+MUSIC_CASES = [case for case in CASES if keys.spotify(DEVICE_ID) in case["store"]]
+
+
+@pytest.mark.parametrize("case", MUSIC_CASES, ids=[case["name"] for case in MUSIC_CASES])
+def test_apple_music_left_in_the_config_and_the_store_draws_the_same_frame(store, case):
+    """A config's `apple_music` section and a music key's `apple_music` part are ignored: the same frame is drawn.
+
+    Until countdown-server drops Apple Music too, its configs keep the section, and the music keys written before this
+    release have the part.
+    """
+    _fill(store, case)
+    config = json.loads(store.get(keys.config(DEVICE_ID)))
+    store.set(keys.config(DEVICE_ID), json.dumps(config | {"apple_music": {"enabled": True}}))
+    for key in (keys.spotify(DEVICE_ID), keys.spotify_top(DEVICE_ID)):
+        value = json.loads(store.get(key))
+        store.set(key, json.dumps(value | {"apple_music": value["spotify"]}))
+
+    outcome = render(DEVICE_ID, _now(case))
+
+    assert (outcome.result, outcome.etag) == (Result.WRITTEN, case["etag"])
+
+
 # --- the render itself ------------------------------------------------------------------------------------------
 
 RICH = next(case for case in CASES if case["name"].startswith("landscape"))

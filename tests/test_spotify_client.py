@@ -9,15 +9,8 @@ from pydantic import ValidationError
 from test_utils import TEST_DEVICE_ID
 
 from countdown_renderer import rotation
-from countdown_renderer.spotify.spotify_client import (
-    TOP_WHEN_IDLE_EVERY_S,
-    AppleMusicClient,
-    MusicSettings,
-    SpotifyClient,
-    music_client_class,
-)
+from countdown_renderer.spotify.spotify_client import TOP_WHEN_IDLE_EVERY_S, MusicSettings, SpotifyClient
 from countdown_renderer.spotify.spotify_panel import SpotifyPanel
-from countdown_renderer.spotify.spotify_styles import APPLE_MUSIC_LABELS, SPOTIFY_LABELS
 from countdown_renderer.spotify.spotify_top_panel import SpotifyTopPanel
 from countdown_shared.store import keys, reader
 
@@ -40,7 +33,7 @@ SILENT = {"currently_playing": None, "queue": []}
 
 
 def top(*tracks: str, artist: str = "Top Artist") -> dict:
-    """Return a service's top lists, the same for both periods: the tracks named, and `artist` if there are any."""
+    """Return the top lists, the same for both periods: the tracks named, and `artist` if there are any."""
     lists = {
         "tracks": {"items": [track(name) for name in tracks]},
         "artists": {"items": [{"name": artist}] * bool(tracks)},
@@ -49,22 +42,19 @@ def top(*tracks: str, artist: str = "Top Artist") -> dict:
 
 
 SPOTIFY_TOP = top("Top Song")
-APPLE_TOP = top("Apple Top Song", artist="Apple Artist")
 
 
-def put(  # noqa: PLR0913 -- a service's player and top lists each, and whether Spotify plays
-    store, *, spotify=None, spotify_top=None, apple_music=None, apple_music_top=None, playing=True
-) -> None:
-    """Store the device's player and top lists as the music provider does; a service left out is None.
+def put(store, *, spotify=None, spotify_top=None, playing=True) -> None:
+    """Store the device's player and top lists as the music provider does; a part left out is None.
 
-    Spotify's track, if it has one, is `playing` as of now (rotation.now, which a test may have frozen).
+    The track, if it has one, is `playing` as of now (rotation.now, which a test may have frozen).
     """
     fetched_at = rotation.now().isoformat()
-    player = {"fetched_at": fetched_at, "spotify": spotify, "apple_music": apple_music}
+    player = {"fetched_at": fetched_at, "spotify": spotify}
     if spotify and spotify["currently_playing"]:
         playback = {"fetched_at": fetched_at, "is_playing": playing, "progress_ms": 0}
         player["spotify_playback"] = playback | {"track_id": spotify["currently_playing"].get("id")}
-    top_lists = {"fetched_at": fetched_at, "spotify": spotify_top, "apple_music": apple_music_top}
+    top_lists = {"fetched_at": fetched_at, "spotify": spotify_top}
     store.set(keys.spotify(DEVICE_ID), json.dumps(player))
     store.set(keys.spotify_top(DEVICE_ID), json.dumps(top_lists))
 
@@ -161,82 +151,12 @@ def test_the_configs_style_reaches_both_pages(store, style, rotation_clock):
     assert (now_playing.style, top_page.style) == (style, style)
 
 
-def test_the_services_pick_the_client():
-    assert music_client_class(MusicSettings(spotify=True)) is SpotifyClient
-    assert music_client_class(MusicSettings(spotify=True, apple_music=True)) is SpotifyClient
-    assert music_client_class(MusicSettings(spotify=False, apple_music=True)) is AppleMusicClient
+def test_with_nothing_anywhere_it_says_so(store, client):
+    put(store, spotify=NOTHING_PLAYING, spotify_top=top())
 
+    panel = asyncio.run(client.update())
 
-def music_client(*, spotify=True, apple_music=True) -> SpotifyClient:
-    settings = MusicSettings(spotify=spotify, apple_music=apple_music)
-    return music_client_class(settings)(TEST_DEVICE_ID, settings)
-
-
-def test_apple_music_alone_reads_its_part_of_the_store_and_labels_the_last_played(store, rotation_clock):
-    put(store, apple_music=QUEUE, apple_music_top=APPLE_TOP)
-    client = music_client(spotify=False)
-
-    now, top_page = visits(client, rotation_clock, 2)
-
-    assert now.labels is APPLE_MUSIC_LABELS
-    assert [t.name for t in top_page.tracks] == ["Apple Top Song"]
-    assert top_page.service is None  # only one service: no need to say whose
-
-
-def test_with_both_spotify_shows_while_it_is_playing(store, rotation_clock):
-    put(store, spotify=QUEUE, apple_music={"currently_playing": track("Apple Song"), "queue": []})
-
-    panel = asyncio.run(music_client().update())
-
-    assert panel.labels is SPOTIFY_LABELS
-    assert panel.queue.currently_playing.name == "A Song"
-
-
-def test_with_both_and_spotify_idle_apple_musics_last_played_visits(store, rotation_clock):
-    put(store, spotify=NOTHING_PLAYING, apple_music={"currently_playing": track("Apple Song"), "queue": []})
-
-    panel = asyncio.run(music_client().update())
-
-    assert panel.labels is APPLE_MUSIC_LABELS
-    assert panel.queue.currently_playing.name == "Apple Song"
-
-
-def test_with_both_the_top_lists_take_turns_and_say_whose_they_are(store, rotation_clock):
-    put(store, spotify=NOTHING_PLAYING, spotify_top=SPOTIFY_TOP, apple_music=QUEUE, apple_music_top=APPLE_TOP)
-    client = music_client()
-
-    panels = visits(client, rotation_clock, 8)
-
-    tops = [(p.service, p.period, p.tracks[0].name) for p in panels if isinstance(p, SpotifyTopPanel)]
-    assert tops == [
-        ("Spotify", "12 months", "Top Song"),
-        ("Apple Music", "12 months", "Apple Top Song"),
-        ("Spotify", "4 weeks", "Top Song"),
-        ("Apple Music", "4 weeks", "Apple Top Song"),
-    ]
-
-
-def test_with_both_and_nothing_anywhere_it_says_so(store):
-    put(store, spotify=NOTHING_PLAYING, spotify_top=top(), apple_music=SILENT, apple_music_top=top())
-
-    panel = asyncio.run(music_client().update())
-
-    assert panel.message == "Nothing playing on:"
-
-
-def test_apple_music_alone_with_nothing_played_says_so_under_its_name(store):
-    put(store, apple_music=SILENT, apple_music_top=top())
-
-    panel = asyncio.run(music_client(spotify=False).update())
-
-    assert panel.title == "Apple Music"
-    assert panel.logo is None
-
-
-def test_spotify_labels_its_player_as_now_playing(store, client, rotation_clock):
-    put(store, spotify=QUEUE)
-
-    assert asyncio.run(client.update()).labels is SPOTIFY_LABELS
+    assert (panel.title, panel.message) == ("Spotify", "Nothing playing on:")
 
 
 def test_the_area_is_folded_away_only_while_nothing_plays_and_nothing_visits(store, client, rotation_clock):

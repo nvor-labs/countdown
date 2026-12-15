@@ -26,7 +26,6 @@ def broker_payload(**overrides) -> dict:
         weather=wire.Weather(location="", key=None),
         notice_board=wire.NoticeBoard(postcode=None, country=None),
         spotify=wire.Spotify(enabled=False),
-        apple_music=wire.AppleMusic(enabled=False),
         glowmarkt=wire.Glowmarkt(enabled=False),
         developer=wire.Developer(enabled=False),
         parcels=wire.Parcels(enabled=False),
@@ -60,11 +59,6 @@ def make_config(**overrides) -> wire.EpaperConfig:
 def stops(*ids: str) -> dict:
     """Return an arrivals section of TfL stops (an NSR: id is Entur's), for make_config(arrivals=...)."""
     return {"stops": [{"source": "entur" if id_.startswith("NSR:") else "tfl", "id": id_} for id_ in ids]}
-
-
-def with_apple_music(config: wire.EpaperConfig) -> wire.EpaperConfig:
-    """Return `config` with Apple Music switched on too."""
-    return config.model_copy(update={"apple_music": wire.AppleMusic(enabled=True)})
 
 
 def set_stops(config: wire.EpaperConfig, ids: list[str]) -> None:

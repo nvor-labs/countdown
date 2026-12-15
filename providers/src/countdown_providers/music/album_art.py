@@ -70,17 +70,10 @@ def art_url(track: object) -> str | None:
     return max(sized, key=lambda image: image[0])[1]
 
 
-def art_urls(player: dict[str, dict]) -> list[str]:
-    """Return the URLs of the covers the player parts show: each service's playing (or last played) track's.
-
-    Both services', though the page shows only the first with something playing, so it has a cover either way.
-    """
-    urls = []
-    for part in player.values():
-        url = art_url(part.get("currently_playing")) if isinstance(part, dict) else None
-        if url and url not in urls:
-            urls.append(url)
-    return urls
+def art_urls(queue: dict) -> list[str]:
+    """Return the URLs of the covers Spotify's `queue` (the player part) shows: its playing track's, if it has one."""
+    url = art_url(queue.get("currently_playing"))
+    return [url] if url else []
 
 
 class AlbumArt:

@@ -13,7 +13,7 @@ from countdown_renderer.departures.departures_client import DeparturesClient, De
 from countdown_renderer.developer.developer_client import DeveloperClient, DeveloperSettings
 from countdown_renderer.glow.glow_client import GlowClient
 from countdown_renderer.notices.notice_board_client import NoticeBoardClient, NoticeBoardSettings
-from countdown_renderer.spotify.spotify_client import MusicSettings, SpotifyClient, music_client_class
+from countdown_renderer.spotify.spotify_client import MusicSettings, SpotifyClient
 from countdown_renderer.style import panel_style
 from countdown_renderer.weather.weather_client import WeatherClient, WeatherSettings
 from countdown_shared.i18n import N_
@@ -35,7 +35,6 @@ class ClientClasses(Enum):
     # Departures from every source (the config's `arrivals`); the layouts know it as tfl.
     TFL = ("tfl", DeparturesClient)
     WEATHER = ("weather", WeatherClient)
-    # Spotify, Apple Music or both; AppleMusicClient when it's only Apple Music (see client_class).
     SPOTIFY = ("spotify", SpotifyClient)
     # Drawn above Spotify, or in its place (see rendering.place_developer_panel).
     DEVELOPER = ("developer", DeveloperClient)
@@ -44,6 +43,11 @@ class ClientClasses(Enum):
     def api_name(self) -> str:
         """The API's name, as the broker's config and the layouts know it."""
         return self.value[0]
+
+    @property
+    def client_class(self) -> type[AbstractClient]:
+        """The class that polls the API."""
+        return self.value[1]
 
 
 API_NAMES = [member.api_name for member in ClientClasses]
@@ -77,17 +81,10 @@ def section_for(name: str, config: EpaperConfig) -> object:
     return getattr(config, name)
 
 
-def client_class(member: ClientClasses, section: object) -> type[AbstractClient]:
-    """Return the class that polls the API `member`, configured with `section`: the Spotify area's depends on it."""
-    if isinstance(section, MusicSettings):
-        return music_client_class(section)
-    return member.value[1]
-
-
 def is_enabled(section: object) -> bool:
     """Whether the broker's config switches the API on.
 
-    The music (Spotify, Apple Music), the developer panel and Glowmarkt have switches; the rest are always on.
+    Spotify, the developer panel and Glowmarkt have switches; the rest are always on.
     """
     match section:
         case MusicSettings() | DeveloperSettings() | Glowmarkt():
@@ -139,7 +136,7 @@ class ApiRegistry:
             if not is_enabled(section):
                 continue
             try:
-                self.clients[name] = client_class(member, section)(device_id, section)
+                self.clients[name] = member.client_class(device_id, section)
             except Exception as e:
                 logger.exception("Error building %s client", name)
                 self.clients[name] = FailedClient(device_id, section, e)
@@ -219,6 +216,4 @@ class ApiRegistry:
         client = self.clients.get(name)
         if client is None or client.is_disabled():
             return clazz.message_panel(N_("Not configured"))
-        # The client's own class where it has one, which says whose service it is (Spotify's or Apple Music's).
-        named = type(client) if isinstance(client, clazz) else clazz
-        return polled.get(name) or named.message_panel(N_("Could not connect"))
+        return polled.get(name) or clazz.message_panel(N_("Could not connect"))

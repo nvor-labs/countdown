@@ -123,7 +123,7 @@ makes the notices when it draws, in the screen's language:
   from `v1:sub:<name>` (music's is `v1:sub:spotify`) and asks the broker's internal API once a cycle which of them to
   fetch, with what only the broker has: `glow` the households' Glowmarkt accounts, `nrk` a short-lived NRK token per
   owner (the broker renews it), `developer` the owners' GitHub tokens, `parcel` their Parcel API keys and screens'
-  time zones, `music` each device's Spotify access token and the Apple Music tokens. The whole shard is one batch, so
+  time zones, `music` each device's Spotify access token. The whole shard is one batch, so
   the broker is asked once a cycle; a cycle it can't answer is skipped and what's stored stays until its TTL.
   `developer`, `parcel` and `music` write their own keys (and queue the screen's render after), so `fetch` returns
   nothing for the runner. `developer` and `music` poll every 20 s while a release shows or Spotify plays, and set

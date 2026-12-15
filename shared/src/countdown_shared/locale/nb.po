@@ -48,9 +48,6 @@ msgstr "Legg inn et GitHub-token på innstillingssiden"
 msgid "All builds passing"
 msgstr "Alle bygg er grønne"
 
-msgid "Apple Music"
-msgstr "Apple Music"
-
 msgid "Arrivals"
 msgstr "Ankomster"
 
@@ -92,9 +89,6 @@ msgstr "Enhet: {device}"
 msgid "E"
 msgstr "Ø"
 
-msgid "EARLIER"
-msgstr "TIDLIGERE"
-
 #. Translators: a CLDR date pattern (EEE weekday, d day, MMM month), e.g. "Fri
 #. 16 Oct". Norwegian: "EEE d. MMM".
 msgid "EEE d MMM"
@@ -104,9 +98,6 @@ msgstr "EEE d. MMM"
 #. d. MMMM".
 msgid "EEEE d MMMM"
 msgstr "EEEE d. MMMM"
-
-msgid "Earlier"
-msgstr "Tidligere"
 
 msgid "Energy"
 msgstr "Energi"
@@ -160,9 +151,6 @@ msgstr "Siste 24 timer (kWh)"
 
 msgid "Last 31 days (kWh)"
 msgstr "Siste 31 dager (kWh)"
-
-msgid "Last played"
-msgstr "Sist spilt"
 
 msgid "Light drizzle"
 msgstr "Lett yr"
