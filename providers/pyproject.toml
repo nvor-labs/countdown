@@ -8,6 +8,8 @@ dependencies = [
     "gtfs-realtime-bindings",
     "pydantic",
     "redis",
+    # GitHub's workflow files, which the developer provider's release graph parses (developer/workflow_graph.py).
+    "pyyaml",
     # The broker's internal API client (broker.py). Its session and errors, imported at run time.
     "requests",
 ]
