@@ -1,5 +1,6 @@
 import countdown_renderer  # noqa: F401, I001 -- see test_display_snapshots.py for why this comes first
 import pytest
+from test_utils import bbox
 from PIL import ImageDraw
 
 from countdown_renderer.glow.energy_panel import EnergyPanel
@@ -31,7 +32,7 @@ def test_render_draws_y_axis_tick_labels_left_of_the_bars():
     # The chart is pushed right to leave a column for the tick labels, and that
     # column has them in it.
     bar_row = img.crop((0, 150, 260, 151))
-    assert bar_row.getbbox()[0] > 15
+    assert bbox(bar_row)[0] > 15
     assert img.crop((0, 40, 15, 150)).getbbox() is not None
 
 

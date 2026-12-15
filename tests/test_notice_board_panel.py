@@ -1,5 +1,5 @@
 import pytest
-from test_utils import assert_text_inside_and_apart
+from test_utils import assert_text_inside_and_apart, darkest
 
 from countdown_renderer.notices.notice import Notice, Severity
 from countdown_renderer.notices.notice_board_panel import ROW_HEIGHT, HdNoticeBoardPanel, NoticeBoardPanel
@@ -85,7 +85,7 @@ def test_info_reminders_and_planned_works_have_no_bullet():
     for row in range(len(plain)):
         y = top + row * ROW_HEIGHT
         assert img.crop((0, y, 1, y + ROW_HEIGHT)).getextrema() == (255, 255)
-        assert img.crop((1, y + 4, 8, y + ROW_HEIGHT - 4)).getextrema()[0] < 128  # the source's first letter
+        assert darkest(img.crop((1, y + 4, 8, y + ROW_HEIGHT - 4))) < 128  # the source's first letter
 
 
 def test_without_icons_the_sources_start_at_the_edge(drawn_text):

@@ -84,6 +84,8 @@ def test_the_fixtures_are_stored_values():
     assert player.spotify.currently_playing.name == "Espresso"
     assert player.apple_music.currently_playing.name == "Efecto"
     assert player.spotify.queue[1].album.images == []  # a local file: no cover
+    assert top.spotify is not None
+    assert top.apple_music is not None
     assert [t.name for t in top.spotify["short_term"].tracks.items] == ["Birds of a Feather"]
     assert [a.name for a in top.apple_music["long_term"].artists.items] == ["Bad Bunny"]
 

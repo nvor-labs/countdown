@@ -1,4 +1,5 @@
 import pytest
+from test_utils import bbox
 from tfl_factory import tfl_panel
 
 from countdown_shared.tfl.models import BusArrival, SingleStopPoint
@@ -25,7 +26,7 @@ def test_a_stop_with_nothing_due_draws_just_its_header(style):
     img = tfl_panel(STOP, [], style).render(262, 185)
 
     assert img.size == (262, 185)
-    _, top, _, bottom = img.getchannel("A").getbbox()
+    _, top, _, bottom = bbox(img.getchannel("A"))
     assert top < 10
     if style != "card":  # the card's outline runs the full height
         assert bottom < 40
@@ -36,7 +37,7 @@ def test_more_departures_than_fit_stop_at_the_bottom_edge(style):
     img = tfl_panel(STOP, _buses(20), style).render(262, 185)
 
     assert img.size == (262, 185)
-    assert img.getchannel("A").getbbox()[3] <= 185
+    assert bbox(img.getchannel("A"))[3] <= 185
 
 
 @pytest.mark.parametrize("style", ["hero", "card"])

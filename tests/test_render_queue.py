@@ -139,6 +139,7 @@ def test_a_claim_takes_the_lease_and_says_how_long_the_job_waited(pooled):
     claimed = render_queue.claim(pooled, _pop(pooled))
 
     assert (claimed.claim, claimed.slug) == (Claim.RENDER, "nvorkinn-test")
+    assert claimed.waited_s is not None
     assert 0.015 <= claimed.waited_s < 5
     assert pooled.get(keys.render_lease(DEVICE)) == claimed.token
     assert 0 < pooled.pttl(keys.render_lease(DEVICE)) <= render_queue.LEASE_TTL_MS

@@ -317,11 +317,11 @@ def test_the_two_column_board_counts_what_doesnt_fit_in_its_last_place(monkeypat
     assert "+4 more" in texts
 
 
-def test_planned_works_only_fill_the_places_left_over():
+def test_planned_works_only_fill_the_places_left_over(monkeypatch):
     planned = Notice("Central", Severity.PLANNED, "Closed at the weekend")
     board = TwoColumnNoticeBoardPanel([planned, *_notices(4)])
     drawn: list[str] = []
-    board._draw_row = lambda _d, notice, *_args: drawn.append(notice.source)
+    monkeypatch.setattr(board, "_draw_row", lambda _d, notice, *_args: drawn.append(notice.source))
 
     board.render(600, 32 + 2 * board.row_height + 2)
 

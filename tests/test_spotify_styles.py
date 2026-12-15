@@ -3,7 +3,7 @@ from datetime import timedelta
 
 import pytest
 from PIL import Image
-from test_utils import assert_text_inside_and_apart
+from test_utils import assert_text_inside_and_apart, bbox, darkest
 
 from countdown_shared.spotify.models import Artist, Queue, Track
 from countdown_renderer.spotify.spotify_styles import STYLES, WIDE_ROWS, _length
@@ -33,13 +33,13 @@ def _square_art(size: int) -> Image.Image:
 def _inked(img: Image.Image, box: tuple[int, int, int, int]) -> bool:
     """Whether anything dark is drawn in `box` (the card's white fill doesn't count)."""
     on_white = Image.alpha_composite(Image.new("RGBA", img.size, "white"), img).convert("L")
-    return on_white.crop(box).getextrema()[0] < 128
+    return darkest(on_white.crop(box)) < 128
 
 
 def _left_edge(img: Image.Image, box: tuple[int, int, int, int]) -> int:
     """How far into `box` the first dark pixel is."""
     on_white = Image.alpha_composite(Image.new("RGBA", img.size, "white"), img).convert("L")
-    return on_white.crop(box).point(lambda v: 255 if v < 128 else 0).getbbox()[0]
+    return bbox(on_white.crop(box).point(lambda v: 255 if v < 128 else 0))[0]
 
 
 @pytest.mark.parametrize("style", STYLE_NAMES)
@@ -77,7 +77,7 @@ def test_long_names_stay_inside_the_panel(style, width):
         STYLES[style].top("12 months", tracks, artists, width, 120),
     ):
         assert img.size == (width, 120)
-        assert img.getchannel("A").getbbox()[2] <= width
+        assert bbox(img.getchannel("A"))[2] <= width
 
 
 @pytest.mark.parametrize("style", STYLE_NAMES)
@@ -135,5 +135,5 @@ def test_long_names_stay_inside_the_wide_page(style, width, drawn_text):
     img = STYLES[style].wide(queue, _square_art, width, 150)
 
     assert img.size == (width, 150)
-    assert img.getchannel("A").getbbox()[2] <= width
+    assert bbox(img.getchannel("A"))[2] <= width
     assert_text_inside_and_apart(drawn_text, img.size)

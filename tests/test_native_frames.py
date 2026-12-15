@@ -6,6 +6,7 @@ screen's picture a quarter into the panel's 800x480 landscape one, as render.ren
 
 import pytest
 from PIL import Image
+from test_utils import darkest
 
 import countdown_renderer.api_registry  # noqa: F401 -- before the panels: the import order the render has
 from countdown_renderer.api_registry import ClientClasses
@@ -52,12 +53,12 @@ def test_with_nothing_to_show_it_says_so_instead_of_a_blank_screen():
     upright, _ = drawn({})
 
     centre = upright.convert("L").crop((100, 190, 700, 290))
-    assert centre.getextrema()[0] < 100  # dark text pixels, not just white
+    assert darkest(centre) < 100  # dark text pixels, not just white
 
 
 def test_messages_and_an_empty_notice_board_are_still_nothing_to_show():
     """The empty board is "all clear", not something to show."""
-    panels = {api.api_name: MessagePanel("Title", "Not yet") for api in ClientClasses}
+    panels: dict[str, Panel] = {api.api_name: MessagePanel("Title", "Not yet") for api in ClientClasses}
     panels[ClientClasses.NOTICE_BOARD.api_name] = NoticeBoardPanel([])
 
     assert drawn(panels)[0] == drawn({})[0]
