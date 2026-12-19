@@ -225,7 +225,7 @@ requires-dist = [{ name = "pydantic" }]
 [package.metadata.requires-dev]
 dev = [
     { name = "jsonschema", specifier = ">=4.25" },
-    { name = "openapi-codegen", extras = ["yaml"], git = "https://github.com/nvorkinn/openapi-codegen?tag=v2.4.0" },
+    { name = "openapi-codegen", extras = ["yaml"], git = "https://github.com/nvorkinn/openapi-codegen?tag=v2.5.0" },
     { name = "pre-commit" },
     { name = "pyicumessageformat", specifier = ">=1.0.0" },
     { name = "pytest", specifier = ">=8.4" },
@@ -623,7 +623,7 @@ wheels = [
 [[package]]
 name = "openapi-codegen"
 version = "0.1.0"
-source = { git = "https://github.com/nvorkinn/openapi-codegen?tag=v2.4.0#ae8af687e5c29297a1ad0f31cdd61b73516f5b69" }
+source = { git = "https://github.com/nvorkinn/openapi-codegen?tag=v2.5.0#ce837e947e522fbd8641289de6bf0179dfb3aa46" }
 
 [package.optional-dependencies]
 yaml = [
