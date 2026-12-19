@@ -247,8 +247,8 @@ services:
         max-size: 10m
         max-file: "3"
 
-  # Bike-share availability near the subscribed positions (v1:sub:bikes), from public GBFS feeds. Go, in its own image,
-  # whose entrypoint is the provider.
+  # Bike-share availability near the subscribed positions (v1:sub:bikes), from public GBFS feeds and TfL. Go, in its own
+  # image, whose entrypoint is the provider.
   bikes:
     image: ghcr.io/nvor-labs/countdown-provider-bikes:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     pull_policy: always
@@ -256,6 +256,7 @@ services:
     network_mode: host
     env_file:
       - ${SECRETS_DIR:?set by deploy.sh}/redis.env
+      - ${SECRETS_DIR:?set by deploy.sh}/tfl.env
     logging:
       driver: json-file
       options:
