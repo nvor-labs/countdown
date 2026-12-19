@@ -53,30 +53,49 @@ func (s *system) refreshBikePoints(ctx context.Context, client *http.Client, now
 func bikePointStations(systemID string, points []bikePoint) []countdownapi.BikeStation {
 	stations := make([]countdownapi.BikeStation, 0, len(points))
 	for _, point := range points {
-		properties := make(map[string]string, len(point.Properties))
-		for _, p := range point.Properties {
-			properties[p.Key] = p.Value
+		if point.ID == "" || !somewhere(point.Lat, point.Lon) {
+			continue
 		}
-		bikes := numberOf(properties["NbBikes"])
+		var bikes, ebikes, capacity, emptyDocks *float64
+		var installed, locked string
+		for _, p := range point.Properties {
+			switch p.Key {
+			case "NbBikes":
+				bikes = numberOf(p.Value)
+			case "NbEBikes":
+				ebikes = numberOf(p.Value)
+			case "NbDocks":
+				capacity = numberOf(p.Value)
+			case "NbEmptyDocks":
+				emptyDocks = numberOf(p.Value)
+			case "Installed":
+				installed = p.Value
+			case "Locked":
+				locked = p.Value
+			}
+		}
 		if bikes == nil {
 			continue
 		}
-		capacity := numberOf(properties["NbDocks"])
+		name := tidyName(point.Name)
+		if name == "" {
+			name = point.ID
+		}
 		// A dock out of use is locked, or has no docks at all.
-		open := properties["Installed"] == "true" && properties["Locked"] != "true" &&
+		open := installed == "true" && locked != "true" &&
 			(capacity == nil || *capacity > 0)
 		stations = append(stations, countdownapi.BikeStation{
 			SystemID:  systemID,
 			ID:        point.ID,
-			Name:      tidyName(point.Name),
+			Name:      name,
 			Latitude:  point.Lat,
 			Longitude: point.Lon,
 			Capacity:  count(capacity),
 			Available: available(stationStatus{
 				NumBikesAvailable:  bikes,
-				NumEbikesAvailable: numberOf(properties["NbEBikes"]),
+				NumEbikesAvailable: ebikes,
 			}, nil),
-			DocksAvailable: count(numberOf(properties["NbEmptyDocks"])),
+			DocksAvailable: count(emptyDocks),
 			Renting:        open,
 			Returning:      open,
 		})

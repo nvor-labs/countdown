@@ -38,6 +38,11 @@ func parseDegrees(s string, limit float64) (float64, error) {
 	return degrees, nil
 }
 
+// somewhere is whether a feed's position is on the map, and not 0, 0, where a feed puts what it has no position for.
+func somewhere(lat, lon float64) bool {
+	return lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180 && (lat != 0 || lon != 0)
+}
+
 // distanceMetres is the great-circle distance between two positions (haversine), in whole metres.
 func distanceMetres(from, to countdownapi.BikePosition) int {
 	lat1, lat2 := radians(from.Latitude), radians(to.Latitude)

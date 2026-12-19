@@ -107,3 +107,15 @@ jobs:
         run: |
           test "$(docker image inspect -f '{{json .Config.Entrypoint}}' countdown-provider-bikes:ci)" = '["/usr/local/bin/countdown-provider-bikes"]'
           test "$(docker image inspect -f '{{.Config.User}}' countdown-provider-bikes:ci)" = nonroot
+
+      - name: Check the image starts, and stops on SIGTERM, without a network
+        # With no Redis to reach it keeps running, warning, until it's told to stop.
+        run: |
+          docker run -d --name bikes-smoke --network none countdown-provider-bikes:ci
+          sleep 5
+          test "$(docker inspect -f '{{.State.Running}}' bikes-smoke)" = true
+          docker kill --signal TERM bikes-smoke
+          status="$(timeout 30 docker wait bikes-smoke)"
+          docker logs bikes-smoke 2>&1 | tee bikes-smoke.log
+          test "$status" = 0
+          grep -q '"_msg":"Stopped the bikes provider"' bikes-smoke.log

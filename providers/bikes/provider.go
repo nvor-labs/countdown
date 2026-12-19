@@ -126,35 +126,42 @@ func (p *provider) read(ctx context.Context, positions []countdownapi.BikePositi
 // run runs a cycle every minute, and soon after the subscriptions change, until ctx is done.
 func (p *provider) run(ctx context.Context, changed <-chan struct{}) {
 	for {
-		started := time.Now()
+		started := p.now()
 		if err := p.cycle(ctx); err != nil && ctx.Err() == nil {
 			p.logger.Warn("A bike-share cycle failed; trying again next minute", "error", err.Error())
 		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(time.Until(started.Add(every))):
+		case <-time.After(every - p.now().Sub(started)):
 		case <-changed:
 			select {
 			case <-ctx.Done():
 				return
-			case <-time.After(time.Until(started.Add(minGap))):
+			case <-time.After(minGap - p.now().Sub(started)):
 			}
 		}
 	}
 }
 
 // listen tells changed whenever the broker says the subscriptions changed (keys.SubChanged).
-func listen(ctx context.Context, rdb *redis.Client, changed chan<- struct{}) {
+func listen(ctx context.Context, rdb *redis.Client, changed chan<- struct{}, logger *slog.Logger) {
 	sub := rdb.Subscribe(ctx, keys.SubChanged)
 	defer func() { _ = sub.Close() }()
-	messages := sub.Channel()
+	forward(ctx, sub.Channel(), changed, logger)
+}
+
+func forward(ctx context.Context, messages <-chan *redis.Message, changed chan<- struct{}, logger *slog.Logger) {
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case _, ok := <-messages:
 			if !ok {
+				if ctx.Err() == nil {
+					logger.Warn("Stopped hearing of subscription changes; reading them every minute only",
+						"channel", keys.SubChanged)
+				}
 				return
 			}
 			select {
