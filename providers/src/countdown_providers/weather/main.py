@@ -4,6 +4,11 @@ Location keys come from the broker's place picker, the only place a screen's wea
 `<name>-<country>-<GeoNames id>`, e.g. `london-gb-2643743` (the store contract's WeatherKey), so the id, last, finds
 the place exactly (Open-Meteo's get-by-id, once per place). A key without one isn't a place, so it has no forecast.
 
+Once it has written a place's first forecast, or its first since the last one expired (the place was dropped and
+added again, or Open-Meteo was down that long), the runner publishes on `v1:weather:changed` (keys.WEATHER_CHANGED;
+`announces` and `is_news`, see provider.Provider), which wakes the background provider: the config save's nudge runs
+both at once, so it reads before the forecast is there, and would otherwise wait a whole interval.
+
 It uses countdown_shared.weather.open_meteo's HTTP calls, which are synchronous (requests), so each batch runs in
 a worker thread (asyncio.to_thread), like the TfL provider.
 
@@ -50,6 +55,8 @@ class WeatherProvider:
     ttl_s = keys.WEATHER_TTL_S
     # Open-Meteo updates its forecasts about hourly; ten minutes keeps "now" close without hammering it.
     interval_s = 10 * 60
+    # Published on (by the runner) after writing a forecast that's news (is_news).
+    announces = keys.WEATHER_CHANGED
 
     def __init__(self, session: requests.Session, now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
         """Ask Open-Meteo through `session`.
@@ -60,10 +67,21 @@ class WeatherProvider:
         self.now = now
         # Location key -> (latitude, longitude). Places don't move, so this only grows (a few dozen bytes each).
         self.coordinates: dict[str, tuple[float, float]] = {}
+        # Location key -> when its last written forecast was fetched (is_news). Only grows, as `coordinates` does.
+        self.announced: dict[str, datetime] = {}
 
     def output_key(self, item_id: str) -> str:
         """Write to `v1:weather:<location key>`."""
         return keys.weather(item_id)
+
+    def is_news(self, item_id: str, written: StoredForecast) -> bool:
+        """Say whether the runner should announce `written`: the place's first forecast, or first since one expired.
+
+        Remembers each place's latest, so a refresh every interval isn't news.
+        """
+        previous = self.announced.get(item_id)
+        self.announced[item_id] = written.fetched_at
+        return previous is None or (written.fetched_at - previous).total_seconds() >= self.ttl_s
 
     async def fetch(self, ids: list[str]) -> dict[str, StoredForecast]:
         """Fetch each place's forecast, leaving out (and logging) any that fail or that aren't a place's key."""

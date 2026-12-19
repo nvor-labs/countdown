@@ -65,6 +65,18 @@ class Store:
         return json.loads(value)
 
 
+def seed_yesterdays_night(store):
+    """Store the night before's picture, as a place that was there yesterday has."""
+    night = {
+        "phase": "night",
+        "starts_at": "2026-01-14T17:07:00+00:00",
+        "digest": "a" * 64,
+        "made_at": "2026-01-14T16:22:00Z",
+        "fallback": False,
+    }
+    store.sync.set(keys.background(KEY), json.dumps({"location": KEY, "local_date": "2026-01-14", "images": [night]}))
+
+
 @pytest.fixture
 def store():
     """Return a store with the example's forecast, and its place subscribed as a touchscreen's."""
@@ -113,6 +125,7 @@ def test_dawn_is_made_fresh_and_stored_by_its_digest(store):
 
 def test_what_is_written_reads_as_the_contracts_example_does(store):
     """Its times are the contract's date-times, whichever way their offset is written."""
+    seed_yesterdays_night(store)
     run = Run(store, [Model()], DAWN)
     run.cycle()
 
@@ -140,6 +153,7 @@ def test_the_picture_is_in_the_store_before_the_list_that_names_it(store, monkey
 
 
 def test_nothing_is_made_twice_or_before_its_time(store):
+    seed_yesterdays_night(store)
     model = Model()
     run = Run(store, [model], DAWN - timedelta(hours=2))
 
@@ -216,30 +230,75 @@ def test_a_fallback_is_tried_again_after_half_an_hour(store):
 
 
 def test_a_new_day_starts_a_new_list_at_dawn(store):
-    store.sync.set(
-        keys.background(KEY),
-        json.dumps(
-            {
-                "location": KEY,
-                "local_date": "2026-01-14",
-                "images": [
-                    {
-                        "phase": "night",
-                        "starts_at": "2026-01-14T17:05:00+00:00",
-                        "digest": "a" * 64,
-                        "made_at": "2026-01-14T16:20:00Z",
-                        "fallback": False,
-                    },
-                ],
-            }
-        ),
-    )
+    seed_yesterdays_night(store)
 
     Run(store, [Model()], DAWN).cycle()
 
     stored = store.background()
     assert stored["local_date"] == "2026-01-15"
     assert [image["phase"] for image in stored["images"]] == ["dawn"]
+
+
+def test_a_new_place_before_dawn_gets_the_night_before_then_a_fresh_dawn(store):
+    model = Model()
+    run = Run(store, [model], DAWN - timedelta(hours=4))
+
+    assert run.cycle() == 1
+    stored = store.background()
+    [night] = stored["images"]
+    assert (stored["local_date"], night["phase"]) == ("2026-01-14", "night")
+    assert datetime.fromisoformat(night["starts_at"]) <= run.now
+    assert "at night" in model.calls[0][0]
+
+    run.now = DAWN - timedelta(hours=1)
+    assert run.cycle() == 0
+
+    run.now = DAWN
+    assert run.cycle() == 1
+    stored = store.background()
+    assert (stored["local_date"], [image["phase"] for image in stored["images"]]) == ("2026-01-15", ["dawn"])
+    assert datetime.fromisoformat(stored["images"][0]["starts_at"]) == datetime(2026, 1, 15, 7, 28, tzinfo=UTC)
+    prompt, reference = model.calls[1]
+    assert reference is None
+    assert not prompt.startswith(logic.RELIGHT)
+
+
+def test_a_new_place_in_a_lead_window_gets_the_part_showing_then_the_coming_one_relit(store):
+    model = Model()
+    run = Run(store, [model], datetime(2026, 1, 15, 9, tzinfo=UTC))
+
+    assert run.cycle() == 1
+    [dawn] = store.background()["images"]
+    assert (dawn["phase"], datetime.fromisoformat(dawn["starts_at"])) == (
+        "dawn",
+        datetime(2026, 1, 15, 7, 28, tzinfo=UTC),
+    )
+
+    assert run.cycle() == 1
+    assert [image["phase"] for image in store.background()["images"]] == ["dawn", "day"]
+    prompt, reference = model.calls[1]
+    assert reference == store.sync.get(keys.background_image(dawn["digest"]))
+    assert prompt.startswith(logic.RELIGHT)
+
+
+def test_a_new_place_in_dawns_lead_gets_a_dawn_that_shows_at_once_made_once(store):
+    model = Model()
+    run = Run(store, [model], DAWN)
+
+    assert run.cycle() == 1
+    [dawn] = store.background()["images"]
+    assert (dawn["phase"], datetime.fromisoformat(dawn["starts_at"])) == ("dawn", DAWN)
+
+    run.now = DAWN + timedelta(minutes=20)
+    assert run.cycle() == 0
+    assert len(model.calls) == 1
+
+
+def test_it_wakes_when_a_forecast_is_new_and_when_a_config_is_saved(store):
+    run = Run(store, [], DAWN)
+
+    assert keys.WEATHER_CHANGED in run.runner.wakes_on
+    assert keys.SUB_CHANGED in run.runner.wakes_on
 
 
 def test_no_forecast_no_background(store):

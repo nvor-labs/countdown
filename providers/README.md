@@ -108,7 +108,9 @@ makes the notices when it draws, in the screen's language:
   relit from the one before. The broker says which places (`v1:sub:background`) and what to call each
   (`v1:background-place:<key>`). OpenAI's image model makes them (`OPENAI_API_KEY`; `countdown_shared/openai`); without
   a key, or when it fails, the picture is a curated one from the package (`background/fallbacks`), tried again after
-  half an hour. The pictures' bytes are written by the provider itself, the day's list by the runner after.
+  half an hour. The pictures' bytes are written by the provider itself, the day's list by the runner after. A place
+  with nothing showing gets a picture that shows at once (before dawn, the night before's), and the weather provider
+  announces a place's first forecast on `v1:weather:changed`, which wakes it.
 - **Locations.** The one process that looks postcodes up (postcodes.io for UK, Kartverket for Norway, Zippopotam for a
   US ZIP code), so every other
   reader places a postcode only from the store, via `locations/reader.py`'s `LocationReader`. Each postcode is looked up

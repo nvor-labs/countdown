@@ -68,7 +68,7 @@ def test_the_weather_is_the_forecasts_for_an_hour_into_the_part():
     hour = (day.starts["dusk"] + timedelta(hours=1)).strftime("%Y-%m-%dT%H")
     index = next(i for i, time in enumerate(hourly["time"]) if time.startswith(hour))
 
-    weather = backgrounds.weather_at(FORECAST, day, "dusk")
+    weather = backgrounds.weather_for(FORECAST, day, backgrounds.weather_moment(day, "dusk"))
 
     assert weather is not None
     assert weather.code == hourly["weather_code"][index]
@@ -218,6 +218,100 @@ def test_a_new_image_replaces_its_parts_and_keeps_them_in_order():
     new_day = _image("day")
 
     assert backgrounds.with_image([old_day, dawn], new_day) == [dawn, new_day]
+
+
+# The example's day: dawn starts at 07:28 (due from 06:43), the day's picture at 09:28 (due from 08:43), and the night
+# before's at 17:07 on the 14th.
+TODAY = backgrounds.day_of(FORECAST, NOON)
+YESTERDAYS_NIGHT = _image("night", made_at="2026-01-14T16:22:00Z", starts_at="2026-01-14T17:07:00+00:00")
+
+
+def _stored(local_date, *images):
+    return {"location": LONDON.key, "local_date": local_date, "images": list(images)}
+
+
+def test_before_dawn_a_new_place_gets_the_night_before_at_once():
+    assert TODAY is not None
+    now = _at(3)
+
+    target = backgrounds.target(TODAY, None, now)
+
+    assert target == backgrounds.Target(date(2026, 1, 14), "night", TODAY.starts["night"] - timedelta(days=1), now)
+    assert target.starts_at < now
+
+
+def test_before_dawn_a_place_with_the_night_before_keeps_it():
+    assert TODAY is not None
+
+    assert backgrounds.target(TODAY, _stored("2026-01-14", YESTERDAYS_NIGHT), _at(3)) is None
+
+
+def test_in_dawns_lead_a_new_place_gets_a_dawn_that_shows_at_once():
+    assert TODAY is not None
+    now = _at(7)
+
+    target = backgrounds.target(TODAY, None, now)
+
+    assert target is not None
+    assert (target.local_date, target.phase, target.starts_at) == (date(2026, 1, 15), "dawn", now)
+    assert target.weather_at == backgrounds.weather_moment(TODAY, "dawn")
+
+
+def test_in_dawns_lead_a_place_showing_the_night_before_gets_dawn_at_dawn():
+    assert TODAY is not None
+
+    target = backgrounds.target(TODAY, _stored("2026-01-14", YESTERDAYS_NIGHT), _at(7))
+
+    assert target is not None
+    assert (target.phase, target.starts_at) == ("dawn", TODAY.starts["dawn"])
+
+
+def test_a_retried_fallback_keeps_the_start_of_the_picture_it_replaces():
+    assert TODAY is not None
+    dawn = _image("dawn", fallback=True, made_at="2026-01-15T06:45:00Z", starts_at="2026-01-15T06:45:00+00:00")
+
+    target = backgrounds.target(TODAY, _stored("2026-01-15", dawn), _at(7, 15))
+
+    assert target is not None
+    assert (target.phase, target.starts_at) == ("dawn", _at(6, 45))
+
+
+def test_far_north_a_night_starting_after_midnight_shows_at_once():
+    """Sunset at 23:40 puts the night's start at 00:25 the next day: just after midnight, the night before is due."""
+    daily = FORECAST.forecast.daily | {
+        "sunrise": ["2026-06-20T03:00:00", *FORECAST.forecast.daily["sunrise"][1:]],
+        "sunset": ["2026-06-20T23:40:00", *FORECAST.forecast.daily["sunset"][1:]],
+        "time": ["2026-06-20", *FORECAST.forecast.daily["time"][1:]],
+    }
+    summer = FORECAST.model_copy(update={"forecast": FORECAST.forecast.model_copy(update={"daily": daily})})
+    now = datetime(2026, 6, 20, 0, 5, tzinfo=UTC)
+    day = backgrounds.day_of(summer, now)
+    assert day is not None
+
+    target = backgrounds.target(day, None, now)
+
+    assert target is not None
+    assert (target.local_date, target.phase, target.starts_at) == (date(2026, 6, 19), "night", now)
+
+
+def test_in_the_days_lead_a_new_place_gets_dawn_first():
+    """The day's picture isn't showing yet, so dawn's comes first; the next cycle relights it into the day's."""
+    assert TODAY is not None
+
+    target = backgrounds.target(TODAY, None, _at(9))
+
+    assert target is not None
+    assert (target.phase, target.starts_at) == ("dawn", TODAY.starts["dawn"])
+
+
+def test_in_the_days_lead_a_place_with_dawn_gets_the_day():
+    assert TODAY is not None
+    dawn = _image("dawn", starts_at="2026-01-15T07:28:00+00:00")
+
+    target = backgrounds.target(TODAY, _stored("2026-01-15", dawn), _at(9))
+
+    assert target is not None
+    assert (target.local_date, target.phase, target.starts_at) == (date(2026, 1, 15), "day", TODAY.starts["day"])
 
 
 @pytest.mark.parametrize("phase", backgrounds.PHASES)

@@ -37,9 +37,10 @@ countdown_api.keys (its builders say what each holds, its TTL, and who writes an
   store.render_queue.
 
 Defined here are the keys only this repository writes and reads: the channel provider-locations nudges when a postcode's
-place is new or has moved (LOCATION_CHANGED), a notice text's short form (`notice_short`), a TfL stop's coming
-timetabled departures (`timetable`), and the render pool's own lease and follow-up flag; and `place`, the id the keys by
-postcode use, and `metalerts`, METALERTS's key as a call, as its callers name it.
+place is new or has moved (LOCATION_CHANGED), the one provider-weather nudges when a place's forecast is new
+(WEATHER_CHANGED), a notice text's short form (`notice_short`), a TfL stop's coming timetabled departures
+(`timetable`), and the render pool's own lease and follow-up flag; and `place`, the id the keys by postcode use, and
+`metalerts`, METALERTS's key as a call, as its callers name it.
 """
 
 from countdown_api.keys import (
@@ -180,6 +181,7 @@ __all__ = [
     "TFL_STATIONS_TTL_S",
     "TIMETABLE_TTL_S",
     "WEATHER",
+    "WEATHER_CHANGED",
     "WEATHER_TTL_S",
     "album_art",
     "background",
@@ -226,6 +228,9 @@ def place(postcode: str) -> str:
 # The channel provider-locations publishes on (empty payload) after writing a postcode's place that's new or has
 # moved, so the providers that read `v1:location:` keys run a cycle then rather than at their next tick.
 LOCATION_CHANGED = f"{PREFIX}:location:changed"
+# The channel provider-weather publishes on (empty payload) after writing a place's first forecast, or its first since
+# the last expired, so the background provider makes the place's picture then rather than at its next tick.
+WEATHER_CHANGED = f"{PREFIX}:weather:changed"
 
 
 # The render pool's queue (store.render_queue): RENDER_JOBS, RENDER_SCREENS and render_queued are the contract's, as

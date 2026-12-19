@@ -1,7 +1,7 @@
 """The weather provider against mocked Open-Meteo (responses), and its stored forecast's round trip through JSON."""
 
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlparse
 
 import fakeredis
@@ -182,3 +182,24 @@ def test_runner_writes_the_forecast_under_its_location_key_with_the_ttl():
     assert written == 1
     assert StoredForecast.model_validate_json(value).location == LONDON
     assert 0 < ttl <= ttl_s
+
+
+def _forecast(location: str, fetched_at: datetime) -> StoredForecast:
+    return StoredForecast.model_validate(
+        fixtures.load("weather.json")["value"] | {"location": location, "fetched_at": fetched_at.isoformat()}
+    )
+
+
+def test_it_announces_new_forecasts_on_their_channel():
+    assert make_provider().announces == keys.WEATHER_CHANGED
+
+
+def test_a_place_is_news_when_new_or_back_after_its_forecast_expired_not_on_a_refresh():
+    provider = make_provider()
+
+    assert provider.is_news(LONDON, _forecast(LONDON, NOW)) is True
+    assert provider.is_news(LONDON, _forecast(LONDON, NOW + timedelta(minutes=10))) is False
+    assert provider.is_news(LONDON, _forecast(LONDON, NOW + timedelta(minutes=20))) is False
+    assert provider.is_news(OSLO, _forecast(OSLO, NOW + timedelta(minutes=20))) is True
+    # Gone long enough for its forecast to expire (removed and added again, or an outage), it's news again.
+    assert provider.is_news(LONDON, _forecast(LONDON, NOW + timedelta(minutes=20, seconds=provider.ttl_s))) is True
