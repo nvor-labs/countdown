@@ -271,7 +271,7 @@ class MtaSubwayProvider:
         try:
             response = self.session.get(STATIC_GTFS_URL, timeout=60)
             response.raise_for_status()
-            gtfs_zip = response.content
+            static = read_static(response.content, self._stations_csv(), now)
         except Exception as e:
             if self.static is None:
                 raise
@@ -279,14 +279,6 @@ class MtaSubwayProvider:
             # Not asked again until a cycle STATIC_EVERY on.
             self.static = StaticData(self.static.names, self.static.stations, now)
             return self.static
-        try:
-            response = self.session.get(STATIONS_URL, timeout=60)
-            response.raise_for_status()
-            stations_csv: str | None = response.text
-        except Exception as e:  # noqa: BLE001 -- the directions fall back to north and south
-            logger.warning("Couldn't load the MTA's station list: %s", error_reason(e))
-            stations_csv = None
-        static = read_static(gtfs_zip, stations_csv, now)
         if not static.stations and self.static is not None:
             static = StaticData(static.names, self.static.stations, now)
         self.static = static
@@ -294,6 +286,16 @@ class MtaSubwayProvider:
             "Loaded the MTA's static GTFS: %d stops, %d stations listed", len(static.names), len(static.stations)
         )
         return static
+
+    def _stations_csv(self) -> str | None:
+        """Return the MTA's station list; None if it can't be loaded (the directions fall back to north and south)."""
+        try:
+            response = self.session.get(STATIONS_URL, timeout=60)
+            response.raise_for_status()
+        except Exception as e:  # noqa: BLE001 -- the directions fall back to north and south
+            logger.warning("Couldn't load the MTA's station list: %s", error_reason(e))
+            return None
+        return response.text
 
     def _snapshot(self) -> Snapshot:
         """Return every feed's predictions: this cycle's if another batch fetched them, else fetched now."""
