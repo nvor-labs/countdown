@@ -11,7 +11,7 @@ Binable answers in one of two shapes: each kind of waste at the top level, besid
 An address Binable has no provider for (400) or no calendar for (404) is written as not found, so a board shows no bin
 notice rather than wait for one. Its rate limits are tight (an anonymous client is cut off after a handful of
 requests), so it's asked with the BINABLE_API_KEY, one address after another, and after a 429 nothing more is asked
-until the next cycle: those addresses keep what was stored.
+until the next cycle, in this batch or the cycle's later ones: those addresses keep what was stored.
 
 Addresses are where people live: they're never logged, only counted.
 
@@ -22,7 +22,7 @@ providers'.
 import asyncio
 import logging
 import os
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
@@ -45,6 +45,8 @@ BINABLE_URL = "https://binable.app/api/fetch"
 NOT_FOUND = (HTTPStatus.BAD_REQUEST, HTTPStatus.NOT_FOUND)
 # The members of an answer that aren't kinds of waste.
 NOT_FRACTIONS = frozenset({"address", "provider", "empty", "typeMap", "collections", "error"})
+# After a 429, nothing more is asked for this long: longer than a cycle's batches take, well within its interval.
+RATE_LIMIT_BACKOFF = timedelta(hours=1)
 
 
 class RateLimitedError(Exception):
@@ -102,6 +104,8 @@ class BinsProvider:
         self.session = session
         self.headers = {"Authorization": f"ApiKey {api_key}"} if api_key else {}
         self.now = now
+        # Until when Binable isn't asked, after a 429; None while it may be.
+        self.rate_limited_until: datetime | None = None
 
     def output_key(self, item_id: str) -> str:
         """Write to `v1:bins:<SHA1 of the address>`."""
@@ -116,6 +120,11 @@ class BinsProvider:
         results: dict[str, StoredBinCollections] = {}
         failed = 0
         for asked, member in enumerate(ids):
+            if self.rate_limited_until is not None and self.now() < self.rate_limited_until:
+                logger.warning(
+                    "Binable's rate limit is reached; %d addresses wait for the next cycle", len(ids) - asked
+                )
+                break
             address = parse_member(member)
             if address is None:
                 failed += 1
@@ -123,6 +132,7 @@ class BinsProvider:
             try:
                 results[member] = self._fetch_one(address)
             except RateLimitedError:
+                self.rate_limited_until = self.now() + RATE_LIMIT_BACKOFF
                 logger.warning(
                     "Binable's rate limit is reached; %d addresses wait for the next cycle", len(ids) - asked
                 )
