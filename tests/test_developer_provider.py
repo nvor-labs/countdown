@@ -767,3 +767,44 @@ def test_the_contracts_refusals_skip_the_cycle_and_are_logged_by_status(sync_sto
     assert sync_store.keys("*") == []
     assert str(refusal["status"]) in caplog.text
     assert "internal-token" not in caplog.text
+
+
+def test_the_burst_ends_when_no_cycle_runs_because_nothing_is_subscribed(sync_store, client, device):
+    """The runner doesn't call fetch() while `v1:sub:developer` is empty, so the burst can't wait for a cycle."""
+    clock = Clock()
+    provider = DeveloperProvider(client, sync_store, clock=clock)
+    device()
+    _run(provider)
+    assert provider.interval_s == BURST_INTERVAL_S
+
+    clock.now += IDLE_INTERVAL_S
+
+    assert provider.interval_s == IDLE_INTERVAL_S
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(ValueError("not JSON"), id="value"),
+        pytest.param(KeyError("login"), id="key"),
+        pytest.param(AttributeError("'list' object has no attribute 'get'"), id="attribute"),
+        pytest.param(TypeError("list indices must be integers"), id="type"),
+    ],
+)
+def test_an_answer_of_the_wrong_shape_loses_only_that_device(provider, sync_store, device, caplog, error):
+    broken = device(token="bad")
+    fine = device(token="good")
+
+    def summary(token, _cache):
+        if token == "bad":
+            raise error
+        return GITHUB
+
+    summary_patch, copilot_patch, plans_patch = _patches(side_effect=summary)
+    with summary_patch, copilot_patch, plans_patch, caplog.at_level(logging.WARNING):
+        provider.run_cycle([broken, fine])
+
+    assert sync_store.get(stored_key(broken)) is None
+    assert _stored(sync_store, stored_key(fine)) == FIXTURE
+    assert type(error).__name__ in caplog.text
+    assert str(error) not in caplog.text

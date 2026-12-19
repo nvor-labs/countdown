@@ -6,6 +6,7 @@ tests/services/test_developer.py, whose code moved here with the provider (count
 
 import hashlib
 import json
+import logging
 from datetime import UTC, date, datetime, timedelta
 from unittest.mock import Mock, patch
 
@@ -279,7 +280,8 @@ def test_a_release_that_cant_be_read_is_left_out_and_the_rest_still_shows(caplog
 
     assert summary["releases"] == []
     assert summary["failing"] == ["countdown-server"]
-    assert "Couldn't read nvorkinn/countdown-server's release" in caplog.text
+    assert "Couldn't read a repo's release" in caplog.text
+    assert "countdown-server" not in caplog.text
 
 
 def _http_error(status, headers=None, text=""):
@@ -722,3 +724,30 @@ def test_github_failing_raises_so_the_provider_writes_nothing(failing):
         pytest.raises(requests.RequestException),
     ):
         developer.snapshot("github_pat_abc", TODAY)
+
+
+def test_copilot_premium_requests_closes_its_session():
+    with (
+        patch("requests.Session.get", return_value=_response({"usageItems": []})),
+        patch("requests.Session.close") as close,
+    ):
+        github.copilot_premium_requests("github_pat_abc", "nvorkinn")
+
+    close.assert_called_once()
+
+
+def test_a_workflow_file_that_cant_be_read_is_logged_without_the_repos_name(caplog):
+    run = {"path": ".github/workflows/release.yml", "head_sha": "abc"}
+
+    with patch("requests.Session.get", return_value=_response({}, 404)), caplog.at_level(logging.WARNING):
+        assert github._workflow_jobs(github.Api("github_pat_abc"), REPOS[0], run) == []
+
+    assert REPOS[0]["full_name"] not in caplog.text
+
+
+def test_a_matrix_too_large_for_github_has_no_size():
+    """GitHub runs at most 256 jobs a matrix: a file asking for more isn't expanded."""
+    matrix = {f"axis{n}": list(range(10)) for n in range(3)}
+
+    assert workflow_graph._combinations(matrix) is None
+    assert workflow_graph._combinations({"a": list(range(16)), "b": list(range(16))}) is not None
