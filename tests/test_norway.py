@@ -76,7 +76,7 @@ def test_the_holidays_follow_easter():
 
 
 def test_the_next_holiday_is_mentioned_once_less_than_a_month_away():
-    source = NorwegianHolidaySource(requests.Session())
+    source = NorwegianHolidaySource()
     assert source.fetch(NOW) == []
     [notice] = source.fetch(datetime(2026, 12, 1, 12, tzinfo=UTC))
     assert (notice.source, notice.severity, notice.text) == (
@@ -87,7 +87,7 @@ def test_the_next_holiday_is_mentioned_once_less_than_a_month_away():
 
 
 def test_the_new_year_is_found_across_the_year_end():
-    [notice] = NorwegianHolidaySource(requests.Session()).fetch(datetime(2026, 12, 31, 12, tzinfo=UTC))
+    [notice] = NorwegianHolidaySource().fetch(datetime(2026, 12, 31, 12, tzinfo=UTC))
     assert notice.text == "Tomorrow: New Year’s Day"  # noqa: RUF001 -- the catalogue's apostrophe
 
 
@@ -126,7 +126,7 @@ def test_metalerts_become_notices_until_their_end_in_oslo_time():
 
 
 def test_the_clocks_change_in_the_screens_time_zone(oslo_screen):
-    [notice] = ClockChangeSource(requests.Session()).fetch(datetime(2026, 10, 24, 18, tzinfo=UTC))
+    [notice] = ClockChangeSource().fetch(datetime(2026, 10, 24, 18, tzinfo=UTC))
     # 01:00 UTC is 03:00 in Oslo, before the clocks go back to 02:00.
     assert notice.text == "Clocks go back an hour tonight, at"
     assert format_clock(notice.display_time, "12h") == "3:00 AM"

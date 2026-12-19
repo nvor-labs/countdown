@@ -12,7 +12,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-import requests
 import responses
 from test_utils import TEST_DEVICE_ID
 
@@ -59,7 +58,7 @@ COVERING = {
 def stored_path(store, place: Postcode, now: datetime):
     """Make the board's notices from the warnings the provider stored, for all of Norway."""
     store.set(keys.metalerts(), StoredMetAlerts.model_validate(FIXTURE).model_dump_json())
-    return StoredMetAlertsSource(requests.Session(), place).fetch(now)
+    return StoredMetAlertsSource(place).fetch(now)
 
 
 def recorded(case: dict) -> list[Notice]:
@@ -117,7 +116,7 @@ def test_warnings_are_worded_when_read_so_a_language_change_needs_nothing_stored
     english = stored_path(store, DRAMMEN, NOW)
     i18n.set_locale("nb", "Europe/Oslo")
     try:
-        norwegian = StoredMetAlertsSource(requests.Session(), DRAMMEN).fetch(NOW)
+        norwegian = StoredMetAlertsSource(DRAMMEN).fetch(NOW)
     finally:
         i18n.set_locale("en", "Europe/London")
     assert [notice.text for notice in english] == ["Yellow warning: snow until Sat"]
@@ -126,7 +125,7 @@ def test_warnings_are_worded_when_read_so_a_language_change_needs_nothing_stored
 
 def test_no_warnings_in_the_store_raises_a_no_stored_data_error_so_the_board_leaves_them_out(store):
     with pytest.raises(NoStoredMetAlertsError) as raised:
-        StoredMetAlertsSource(requests.Session(), OSLO).fetch(NOW)
+        StoredMetAlertsSource(OSLO).fetch(NOW)
     assert isinstance(raised.value, reader.NoStoredDataError)
 
 
@@ -139,7 +138,7 @@ def test_the_board_drops_the_warnings_once_the_key_has_expired(store, monkeypatc
     # The moment the board draws at (core.moment), as a render sets it.
     monkeypatch.setattr(moment, "now", lambda: FrozenDatetime.now(UTC))
     board = NoticeBoardClient(TEST_DEVICE_ID, NoticeBoardSettings(None, "NO"))
-    source = StoredMetAlertsSource(board.session, OSLO)
+    source = StoredMetAlertsSource(OSLO)
     board.sources = [source]
     warnings = stored_path(store, OSLO, NOW)
     first = asyncio.run(board.update())
@@ -153,7 +152,7 @@ def test_the_board_drops_the_warnings_once_the_key_has_expired(store, monkeypatc
 def test_a_renderer_without_a_store_says_so(monkeypatch):
     monkeypatch.setattr(reader, "store", lambda: None)
     with pytest.raises(reader.StoreNotConfiguredError):
-        StoredMetAlertsSource(requests.Session(), OSLO).fetch(NOW)
+        StoredMetAlertsSource(OSLO).fetch(NOW)
 
 
 def test_the_stored_source_asks_met_nothing(store):

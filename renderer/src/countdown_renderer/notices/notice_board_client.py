@@ -75,7 +75,7 @@ class NoticeBoardClient(AbstractClient[NoticeBoardSettings]):
         # A US ZIP code's board has no notices about its place on e-paper: the UK's sources say nothing true about it.
         self.american = config.country == "US"
         self.address = config.address
-        self.sources: list[NoticeSource] = [ClockChangeSource(self.session)]
+        self.sources: list[NoticeSource] = [ClockChangeSource()]
         if not config.postcode and not self.american:
             self.sources.append(self._default_holidays())
         if config.parcels:
@@ -104,7 +104,7 @@ class NoticeBoardClient(AbstractClient[NoticeBoardSettings]):
         Norway's for a Norwegian postcode or a screen on Norwegian time, otherwise England and Wales's.
         """
         if self.norwegian or local_zone().key == "Europe/Oslo":
-            return NorwegianHolidaySource(self.session)
+            return NorwegianHolidaySource()
         return StoredBankHolidaySource()
 
     def _ensure_location(self, now: datetime) -> None:
@@ -156,17 +156,17 @@ class NoticeBoardClient(AbstractClient[NoticeBoardSettings]):
             return []  # no e-paper notices about a US place (yet): not the UK's bank holidays, weather, floods or roads
         if self.norwegian:
             sources: list[NoticeSource] = [
-                NorwegianHolidaySource(self.session),
-                StoredMetAlertsSource(self.session, location),
+                NorwegianHolidaySource(),
+                StoredMetAlertsSource(location),
             ]
             if self.address:
-                sources.append(StoredBinCollectionSource(self.session, self.address))
+                sources.append(StoredBinCollectionSource(self.address))
             return sources
         return [
             StoredBankHolidaySource(location.country),
-            StoredMetOfficeWarningsSource(self.session, location, postcode),
-            StoredFloodWarningsSource(self.session, postcode),
-            StoredTflRoadSource(self.session, postcode),
+            StoredMetOfficeWarningsSource(location, postcode),
+            StoredFloodWarningsSource(postcode),
+            StoredTflRoadSource(postcode),
         ]
 
     def _read(

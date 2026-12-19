@@ -3,7 +3,6 @@
 from datetime import UTC, date, datetime
 
 import pytest
-import requests
 from test_utils import TEST_DEVICE_ID
 
 from countdown_api.models import NoticeBoardAddress
@@ -84,7 +83,7 @@ def test_an_address_binable_has_no_calendar_for_has_no_notice(oslo_screen):
 
 
 def test_the_source_reads_the_address_s_key(store, oslo_screen):
-    source = StoredBinCollectionSource(requests.Session(), ADDRESS)
+    source = StoredBinCollectionSource(ADDRESS)
     with pytest.raises(NoStoredBinCollectionsError):
         source.fetch(NOW)
     store.set(keys.bins(ADDRESS), OSLO.model_dump_json())

@@ -95,8 +95,8 @@ class DeparturesClient(AbstractClient[DeparturesSettings]):
         sources: list[NoticeSource] = []
         if tfl_stops := config.stop_ids("tfl"):
             sources += [
-                StoredTflLineStatusSource(self.session, tfl_stops),
-                StoredTflStationSource(self.session, tfl_stops),
+                StoredTflLineStatusSource(tfl_stops),
+                StoredTflStationSource(tfl_stops),
             ]
         if entur_stops := config.stop_ids("entur"):
             sources.append(StoredEnturSituationsSource(reader.require_store(), entur_stops))

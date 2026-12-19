@@ -5,6 +5,7 @@ import json
 from datetime import timedelta
 
 import pytest
+import requests
 from pydantic import ValidationError
 from test_utils import TEST_DEVICE_ID
 
@@ -229,7 +230,7 @@ def test_without_a_store_it_cant_be_built_and_says_why(monkeypatch):
 
 def test_it_never_calls_the_broker(store, client, monkeypatch, rotation_clock):
     """The provider calls the services with the broker's tokens; the client only reads what it stored."""
-    monkeypatch.setattr(client.session, "request", lambda *args, **kwargs: pytest.fail("called the broker"))
+    monkeypatch.setattr(requests.Session, "request", lambda *args, **kwargs: pytest.fail("called the broker"))
     put(store, spotify=QUEUE, spotify_top=SPOTIFY_TOP)
     playing = asyncio.run(client.update())
     put(store, spotify=NOTHING_PLAYING, spotify_top=SPOTIFY_TOP)

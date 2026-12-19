@@ -90,7 +90,6 @@ class StoredBankHolidaySource(NoticeSource):
 
     def __init__(self, country: str | None = None) -> None:
         """Pick `country`'s division (postcodes.io's country; None for England and Wales)."""
-        # No session (NoticeSource's): it never calls gov.uk, the provider does.
         self.division = DIVISION_BY_COUNTRY.get(country or "", DEFAULT_DIVISION)
 
     @override

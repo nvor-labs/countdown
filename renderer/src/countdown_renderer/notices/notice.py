@@ -8,8 +8,6 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from datetime import datetime
 
-    import requests
-
 
 class Severity(IntEnum):
     """Lower sorts first on the notice board."""
@@ -45,10 +43,6 @@ class NoticeSource(ABC):
     # False for a source that works everything out locally (the clocks changing), so the
     # board doesn't count its answers as proof that anything could be reached.
     needs_network = True
-
-    def __init__(self, session: requests.Session) -> None:
-        """Fetch over `session`, the notice board's retrying one."""
-        self.session = session
 
     @abstractmethod
     def fetch(self, now: datetime) -> list[Notice]:
