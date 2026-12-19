@@ -149,7 +149,6 @@ dev = [
     { name = "fakeredis", extra = ["lua"] },
     { name = "numpy" },
     { name = "pyinstrument" },
-    { name = "pyproject-runner" },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "pytest-mock" },
@@ -182,7 +181,6 @@ dev = [
     { name = "fakeredis", extras = ["lua"] },
     { name = "numpy" },
     { name = "pyinstrument" },
-    { name = "pyproject-runner" },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "pytest-mock" },
@@ -925,18 +923,6 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/fc/90/cb26d1ee03ac61159aed520ef122e3df938b2838f218c5b21555b0cf6724/pyinstrument-5.1.4-cp315-cp315t-musllinux_1_2_x86_64.whl", hash = "sha256:379f301461a63ba3410cb2b8b6791464159125cab9a6ed80eec356fc28a96ce3", size = 154528, upload-time = "2026-11-27T19:43:52.237Z" },
     { url = "https://files.pythonhosted.org/packages/05/08/942d471853b64b7ab4ffe850bdbfd0f25ad0428787850364ed4b34842524/pyinstrument-5.1.4-cp315-cp315t-win32.whl", hash = "sha256:f6032d3eb52d519d53eb749d5ab438e07389ae31aaf75b4a5470d66e0c1c70df", size = 124112, upload-time = "2026-11-27T19:43:53.451Z" },
     { url = "https://files.pythonhosted.org/packages/7d/40/915d053dd9bd2ab7d6a4df1c31fa0b6e336a329d5611702f32b5b9304c34/pyinstrument-5.1.4-cp315-cp315t-win_amd64.whl", hash = "sha256:e8711dd792a90d612881d34490b90a59a9e08ab08edfe23634b2c69ec97c1e17", size = 125073, upload-time = "2026-11-27T19:43:54.675Z" },
-]
-
-[[package]]
-name = "pyproject-runner"
-version = "0.3.1"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "click" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/3e/4d/332ca1805d64ae3485e3ca4f5b2428145787b33dec31cb0d1341fe446358/pyproject_runner-0.3.1.tar.gz", hash = "sha256:cb8751718a5e2c458e6a4e32a02791d58c0ca42742342396722de8a7c15002dc", size = 81516, upload-time = "2026-11-05T21:26:51.547Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/ab/1c/a65d8bfe7a15242848869060a15568aca86abf79ec85905dc7a5e298e515/pyproject_runner-0.3.1-py3-none-any.whl", hash = "sha256:211e45deb43418efb938d428f14e1a9d26c99f73737f4b28a08a16e7beccaa27", size = 23434, upload-time = "2026-11-05T21:26:48.888Z" },
 ]
 
 [[package]]
