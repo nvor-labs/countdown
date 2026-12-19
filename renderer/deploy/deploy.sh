@@ -4,7 +4,7 @@
 # render pool's images to the release, brings them up, removes any per-screen renderer containers and volumes left on
 # the host, and drops older image tags. Run by hand it does the same to whatever daemon your docker talks to.
 # Usage: deploy.sh <tag> <secrets dir>     (secrets dir: the openbao-secrets action's output: redis.env, tfl.env, openai.env,
-# binable.env and internal.env)
+# binable.env, swiftly.env and internal.env)
 # With COUNTDOWN_ENVIRONMENT=dev it also runs the dev-only services (below).
 set -euo pipefail
 
