@@ -17,7 +17,7 @@ import pytest
 import requests
 import responses
 
-from countdown_api import fixtures
+from countdown_api import fixtures, internal
 from countdown_providers.broker import InternalApiError, InternalClient
 from countdown_providers.glow import glowmarkt, main
 from countdown_providers.glow.main import GlowProvider
@@ -27,6 +27,7 @@ from countdown_shared.store.energy import StoredEnergy
 
 FIXTURE = fixtures.load("glow_energy.json")
 DEVICE = FIXTURE["device_id"]
+OTHER = "other-device"
 RESOURCE = FIXTURE["stored"]["resource_id"]
 READINGS_URL = f"{glowmarkt.BASE_URL}/resource/{RESOURCE}/readings"
 NOW = datetime.fromisoformat(FIXTURE["now"]).astimezone(UTC)
@@ -96,7 +97,7 @@ class Clock:
 
     def next_tick(self):
         """Move on to the next tick of the provider's interval: every account is fetched again."""
-        self.at += timedelta(seconds=GlowProvider.interval_s)
+        self.at += timedelta(seconds=main.INTERVAL_S)
 
 
 @pytest.fixture
@@ -149,7 +150,7 @@ def fetch(provider, ids):
 def test_it_reads_the_glow_subscriptions_and_writes_the_energy_keys():
     assert GlowProvider.name == keys.GLOW == "glow"
     assert GlowProvider.ttl_s == keys.ENERGY_TTL_S
-    assert GlowProvider.interval_s == 15 * 60
+    assert main.INTERVAL_S == 15 * 60
     assert GlowProvider(FakeBroker()).output_key(DEVICE) == f"v1:energy:{DEVICE}"
 
 
@@ -321,6 +322,72 @@ def test_a_device_gone_from_the_accounts_is_signed_out(provider, broker, redis, 
     assert len(glow_api.calls_to("/auth")) == 2
 
 
+class Sessions:
+    """GlowProvider's `new_account`: real accounts, each with a session whose close() is recorded."""
+
+    def __init__(self):
+        self.closed = []
+
+    def __call__(self, username, password):
+        session = requests.Session()
+        session.close = lambda: self.closed.append(password)
+        return glowmarkt.GlowmarktAccount(username, password, session)
+
+
+def test_a_sign_in_forgotten_closes_its_session(broker, redis, glow_api, clock):
+    sessions = Sessions()
+    provider = GlowProvider(broker, now=clock, new_account=sessions)
+    broker.targets = [target(DEVICE)]
+    subscribe(redis, DEVICE)
+    cycle(provider, redis)
+    broker.targets = [target(DEVICE, password="new-password")]
+    clock.next_tick()
+
+    cycle(provider, redis)
+
+    assert sessions.closed == ["hunter2"]
+
+
+def test_an_unsubscribed_device_is_signed_out(provider, broker, redis, glow_api, clock):
+    broker.targets = [target(DEVICE), target(OTHER, username="other@example.com")]
+    subscribe(redis, DEVICE, OTHER)
+    cycle(provider, redis)
+    asyncio.run(redis.srem(keys.subscription(keys.GLOW), OTHER))
+    clock.next_tick()
+    cycle(provider, redis)
+    subscribe(redis, OTHER)
+    clock.next_tick()
+
+    cycle(provider, redis)
+
+    assert len(glow_api.calls_to("/auth")) == 3
+
+
+def test_with_nothing_subscribed_every_device_is_signed_out(broker, redis, glow_api, clock):
+    """The runner doesn't call fetch() while `v1:sub:glow` is empty: the sign-ins go as it reads interval_s."""
+    sessions = Sessions()
+    provider = GlowProvider(broker, now=clock, new_account=sessions)
+    broker.targets = [target(DEVICE)]
+    subscribe(redis, DEVICE)
+    cycle(provider, redis)
+    asyncio.run(redis.delete(keys.subscription(keys.GLOW)))
+
+    for _ in range(3):
+        clock.next_tick()
+        cycle(provider, redis)
+        assert provider.interval_s == main.INTERVAL_S
+
+    assert sessions.closed == ["hunter2"]
+    subscribe(redis, DEVICE)
+    clock.next_tick()
+    cycle(provider, redis)
+    assert len(glow_api.calls_to("/auth")) == 2
+
+
+def test_the_targets_path_is_the_contracts():
+    assert internal.LIST_GLOW_TARGETS.path() == main.TARGETS_PATH
+
+
 # --- Nudges: a cycle the runner starts early, on a subscription change ------------------------
 
 
@@ -364,7 +431,7 @@ def test_a_tick_after_a_nudge_fetches_every_account_again(provider, broker, redi
 
 def test_a_tick_that_wakes_a_little_early_is_still_a_tick(provider, broker, redis, glow_api, clock):
     """The runner sleeps until the tick; one woken a moment before it mustn't be taken for a nudge and skip a tick."""
-    interval = GlowProvider.interval_s
+    interval = main.INTERVAL_S
     tick = (NOW.timestamp() // interval + 1) * interval
     broker.targets = [target(DEVICE)]
     subscribe(redis, DEVICE)

@@ -9,8 +9,10 @@ The devices are the runner's, from `v1:sub:glow` (the screens showing energy who
 and their accounts, the passwords decrypted, come from the broker's internal API (/internal/providers/glow/targets),
 asked once a cycle: every subscribed id is one batch (batch_size). Only a device both name is fetched.
 
-The Glowmarkt sign-ins are kept between cycles, so a token is reused until Glowmarkt refuses it, and forgotten when the
-device's account goes or its username or password changes. A cycle the runner starts early, on `v1:sub:changed` (any
+The Glowmarkt sign-ins are kept between cycles, so a token is reused until Glowmarkt refuses it, and forgotten (their
+sessions closed) when the device is unsubscribed, its account goes or its username or password changes. The runner
+doesn't call fetch() while nothing is subscribed, so a provider that hasn't fetched for IDLE_SIGN_OUT_S forgets them all
+when the runner next asks for interval_s. A cycle the runner starts early, on `v1:sub:changed` (any
 config saved), only fetches the accounts new or changed since the last tick of the interval, as countdown-server's did:
 the runner doesn't say why a cycle runs, so the provider goes by its own clock. A device that fails is logged and left
 out (its key expires if it keeps failing). A cycle the internal API can't answer (the broker restarting, say) is
@@ -31,6 +33,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import field_serializer
 
+from countdown_api import internal
 from countdown_api.models import StoredEnergy
 from countdown_providers.broker import InternalApiError
 from countdown_providers.config import Settings
@@ -57,8 +60,13 @@ logger = logging.getLogger(__name__)
 
 # The renderer's default zone when its config has none (the countdown-api contract's).
 DEFAULT_ZONE = "Europe/London"
-# The internal API's list of the accounts to fetch with (countdown-server's broker/routes/internal/glow.py).
-TARGETS_PATH = "/internal/providers/glow/targets"
+# The internal API's list of the accounts to fetch with (the store contract's listGlowTargets).
+TARGETS_PATH = internal.LIST_GLOW_TARGETS.path()
+# Glowmarkt has a new half-hour's reading at most every 30 minutes (DCC data often lags by hours): every 15 minutes
+# keeps the open hour's bar within a quarter of an hour, at three readings requests per device.
+INTERVAL_S = 15 * 60
+# How long without a fetch (nothing subscribed) before every sign-in is forgotten: two missed ticks.
+IDLE_SIGN_OUT_S = 2 * INTERVAL_S
 # How early a cycle may start before a tick and still be that tick's, not a nudge's: the runner sleeps until the tick,
 # and a sleep can end a moment early. A nudge this close to a tick fetches everything, which is harmless.
 TICK_SLACK_S = 5.0
@@ -127,9 +135,6 @@ class GlowProvider:
     # without a fetch the key is gone and the energy panel says it's not available. The renderers keep no copy, so
     # this is the only expiry.
     ttl_s = keys.ENERGY_TTL_S
-    # Glowmarkt has a new half-hour's reading at most every 30 minutes (DCC data often lags by hours): every 15 minutes
-    # keeps the open hour's bar within a quarter of an hour, at three readings requests per device.
-    interval_s = 15 * 60
     # Every id in one batch, so the accounts are asked for once a cycle.
     batch_size = 1_000_000
 
@@ -152,6 +157,20 @@ class GlowProvider:
         # The accounts written since the last tick, which a nudged cycle needn't fetch again, and that tick's number.
         self._written: set[Account] = set()
         self._tick: int | None = None
+        # When fetch() last ran: the runner doesn't call it while nothing is subscribed.
+        self._fetched_at: datetime | None = None
+
+    @property
+    def interval_s(self) -> int:
+        """Return INTERVAL_S, first forgetting every sign-in if nothing has been fetched for IDLE_SIGN_OUT_S.
+
+        The runner asks before each wait, whether or not the cycle had anything subscribed to fetch.
+        """
+        idle = self._fetched_at is not None and (self.now() - self._fetched_at).total_seconds() > IDLE_SIGN_OUT_S
+        if idle and self._glow:
+            self._sign_out(set(self._glow))
+            self._written.clear()
+        return INTERVAL_S
 
     def output_key(self, item_id: str) -> str:
         """Write to `v1:energy:<device id>`."""
@@ -165,7 +184,8 @@ class GlowProvider:
         return await asyncio.to_thread(self._fetch_blocking, ids)
 
     def _fetch_blocking(self, ids: list[str]) -> dict[str, StoredGlowEnergy]:
-        tick = int((self.now().timestamp() + TICK_SLACK_S) // self.interval_s)
+        self._fetched_at = self.now()
+        tick = int((self._fetched_at.timestamp() + TICK_SLACK_S) // INTERVAL_S)
         if tick != self._tick:
             # A tick, not a nudge: every account is fetched again.
             self._written.clear()
@@ -177,11 +197,13 @@ class GlowProvider:
             # in Redis stay until their TTL. The error's text has only the method and status.
             logger.warning("Couldn't read the Glowmarkt accounts (%s); trying again next cycle", e)
             return {}
-        # Forget devices that are gone, and accounts whose credentials changed.
-        self._glow = {a.device_id: self._glow[a.device_id] for a in known if self._is_current(a)}
+        wanted = set(ids)
+        # Forget devices that are gone or unsubscribed, and accounts whose credentials changed. Every subscribed id is
+        # in this one batch (batch_size).
+        current = {a.device_id for a in known if a.device_id in wanted and self._is_current(a)}
+        self._sign_out(set(self._glow) - current)
         self._written &= set(known)
 
-        wanted = set(ids)
         results: dict[str, StoredGlowEnergy] = {}
         for account in known:
             if account.device_id not in wanted or account in self._written:
@@ -199,6 +221,10 @@ class GlowProvider:
             self._written.add(account)
         logger.info("Fetched the energy of %d of %d devices", len(results), len(ids))
         return results
+
+    def _sign_out(self, device_ids: set[str]) -> None:
+        for device_id in device_ids:
+            self._glow.pop(device_id).close()
 
     def _is_current(self, account: Account) -> bool:
         glow = self._glow.get(account.device_id)
