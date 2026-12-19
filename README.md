@@ -11,7 +11,16 @@ countdown-server's [How the pieces fit together](https://github.com/nvor-labs/co
 
 ## Packages
 
-A uv workspace; `uv sync` installs everything editable.
+A uv workspace, with `api/` as a Git submodule that `uv sync` needs; `uv sync` installs everything editable:
+
+```sh
+git clone --recurse-submodules https://github.com/nvor-labs/countdown.git   # or, in a clone: git submodule update --init
+cd countdown
+uv sync
+uv run pytest -n auto -m "not snapshot"
+```
+
+The snapshot tests compare images exactly, so they run in a container (see [Visual regression tests](#visual-regression-tests)).
 
 - `shared/` (`countdown-shared`): what the providers and the render pool share: the store and its models, the API clients, logging and i18n.
 - `renderer/` (`countdown-renderer`): the render pool, `countdown-render-worker` and `countdown-render-ticker`; see

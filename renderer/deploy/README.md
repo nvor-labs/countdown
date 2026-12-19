@@ -39,11 +39,9 @@ files are that release's.
 
 There are two environments, each its own host with its own countdown-server and Redis:
 
-- **dev**: `release.yml` calls the deploy after it has built and published a release, with no approval. The release
-  stays a pre-release.
+- **dev**: `release.yml` calls the deploy after it has built and published a release, with no approval.
 - **prod**: only `promote.yml` (Actions > Promote > Run workflow, input `tag`) deploys there. It needs a tag that is
-  on `main` and deployed to dev, waits for a reviewer of the `approve-prod` environment, runs the same deploy,
-  and then marks the release as the latest.
+  on `main` and deployed to dev, waits for a reviewer of the `approve-prod` environment, and runs the same deploy.
 
 Services only dev runs go in the compose profile `dev` (none at the moment):
 `deploy.yml` passes the environment's name as `COUNTDOWN_ENVIRONMENT`, and `deploy.sh` turns the profile on only when

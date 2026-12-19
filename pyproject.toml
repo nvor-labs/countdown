@@ -3,7 +3,6 @@ name = "countdown"
 authors = [{ name = "Nikolai Vorkinn" }]
 
 version = "0.0.0-dev"
-description = "Add your description here"
 readme = "README.md"
 # The workspace's own packages, so `uv sync` installs them all (editable) for the tests.
 dependencies = [
@@ -31,7 +30,6 @@ dev = [
     # tests/test_utils.py compares images with it; no package imports it.
     "numpy",
     "pyinstrument",
-    "pyproject-runner",
     "pytest",
     "pytest-cov",
     "pytest-mock",
@@ -142,8 +140,6 @@ runtime-evaluated-base-classes = ["pydantic.BaseModel"]
     "T201",   # command-line scripts: printing is their output
     "INP001", # standalone scripts, run by path, not a package
 ]
-
-[tool.pyproject-runner.tasks]
 
 [tool.ty.src]
 # api/ is the countdown-api submodule: type checked by its own repository (its package still resolves, from .venv).
