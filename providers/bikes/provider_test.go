@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -91,18 +93,24 @@ type feedServer struct {
 	requests []request
 	failing  map[string]bool
 	answers  map[string]string // what a system answers every request with, in place of its testdata
+	handlers map[string]http.HandlerFunc
 }
 
 func newFeedServer(t *testing.T) *feedServer {
 	t.Helper()
-	fs := &feedServer{failing: map[string]bool{}, answers: map[string]string{}}
-	fs.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	fs := &feedServer{failing: map[string]bool{}, answers: map[string]string{}, handlers: map[string]http.HandlerFunc{}}
+	fs.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		system, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 		fs.mu.Lock()
 		fs.requests = append(fs.requests, request{system: system, header: r.Header.Clone()})
 		failing := fs.failing[system]
 		answer, answered := fs.answers[system]
+		handler := fs.handlers[system]
 		fs.mu.Unlock()
+		if handler != nil {
+			handler(w, r)
+			return
+		}
 		if failing {
 			http.Error(w, "down for maintenance", http.StatusServiceUnavailable)
 			return
@@ -149,6 +157,12 @@ func (fs *feedServer) answer(system, body string) {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 	fs.answers[system] = body
+}
+
+func (fs *feedServer) handle(system string, handler http.HandlerFunc) {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	fs.handlers[system] = handler
 }
 
 // systemsAsked are the systems asked for anything since the last call, sorted.
@@ -446,4 +460,132 @@ func countOf(vehicles []countdownapi.BikeVehicle, systemID string) int {
 		}
 	}
 	return n
+}
+
+func TestASystemWithNothingIsReadAgainNextCycle(t *testing.T) {
+	feeds := newFeedServer(t)
+	p, _ := newTestProvider(t, newFakeStore("40.7580,-73.9855"), feeds, sixPM)
+	feeds.handle("lime_new_york", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/free_bike_status") || strings.HasSuffix(r.URL.Path, "/station_status") {
+			_, _ = w.Write([]byte(`{"data": {"bikes": [], "stations": []}}`))
+			return
+		}
+		file := r.URL.Path
+		if path.Ext(file) == "" {
+			file += ".json"
+		}
+		data, _ := os.ReadFile("testdata" + file)
+		_, _ = w.Write(bytes.ReplaceAll(data, []byte("{{base}}"), []byte(feeds.URL)))
+	})
+	if err := p.cycle(context.Background()); err != nil {
+		t.Fatalf("cycle: %v", err)
+	}
+	feeds.systemsAsked()
+	for _, s := range p.systems {
+		if s.config.ID == "lime_new_york" && s.latest == nil {
+			t.Fatal("Lime wasn't read")
+		}
+	}
+
+	p.now = func() time.Time { return sixPM.Add(time.Minute) }
+	if err := p.cycle(context.Background()); err != nil {
+		t.Fatalf("cycle: %v", err)
+	}
+
+	if asked := feeds.systemsAsked(); !slices.Contains(asked, "lime_new_york") {
+		t.Errorf("asked %v; want Lime, which had nothing last time, asked again", asked)
+	}
+}
+
+func TestASystemThatAsksForPatienceIsLeftUntilItSaysSo(t *testing.T) {
+	feeds := newFeedServer(t)
+	feeds.handle("lyft_nyc", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "150")
+		http.Error(w, "slow down", http.StatusTooManyRequests)
+	})
+	p, logs := newTestProvider(t, newFakeStore("40.7580,-73.9855"), feeds, sixPM)
+	cycleAt := func(at time.Time) []string {
+		t.Helper()
+		p.now = func() time.Time { return at }
+		if err := p.cycle(context.Background()); err != nil {
+			t.Fatalf("cycle: %v", err)
+		}
+		return feeds.systemsAsked()
+	}
+
+	if asked := cycleAt(sixPM); !slices.Contains(asked, "lyft_nyc") {
+		t.Fatalf("first cycle asked %v, want Citi Bike", asked)
+	}
+	if !strings.Contains(logs.String(), "429") {
+		t.Errorf("want the 429 logged:\n%s", logs)
+	}
+	if asked := cycleAt(sixPM.Add(2 * time.Minute)); slices.Contains(asked, "lyft_nyc") {
+		t.Errorf("asked Citi Bike again %s before its Retry-After", 2*time.Minute)
+	}
+	if asked := cycleAt(sixPM.Add(3 * time.Minute)); !slices.Contains(asked, "lyft_nyc") {
+		t.Errorf("asked %v after its Retry-After, want Citi Bike", asked)
+	}
+}
+
+func TestRetryAfter(t *testing.T) {
+	tests := []struct {
+		header string
+		want   time.Duration
+	}{
+		{"", 5 * time.Minute},
+		{"30", 30 * time.Second},
+		{"-30", 5 * time.Minute},
+		{"soon", 5 * time.Minute},
+		{"86400", time.Hour},
+		{sixPM.Add(10 * time.Minute).Format(http.TimeFormat), 10 * time.Minute},
+	}
+	for _, tt := range tests {
+		if got := retryAfter(tt.header, sixPM); got != tt.want {
+			t.Errorf("Retry-After %q: %s, want %s", tt.header, got, tt.want)
+		}
+	}
+}
+
+func TestAFailedAnswerLeavesTheConnectionToUseAgain(t *testing.T) {
+	var connections atomic.Int32
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, strings.Repeat("down for maintenance ", 1000), http.StatusServiceUnavailable)
+	}))
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			connections.Add(1)
+		}
+	}
+	server.StartTLS()
+	t.Cleanup(server.Close)
+	s := &system{config: systemConfig{ID: "s"}}
+
+	for range 3 {
+		var into any
+		if err := s.get(context.Background(), server.Client(), server.URL+"/gbfs.json", &into); err == nil {
+			t.Fatal("want an error")
+		}
+	}
+
+	if n := connections.Load(); n != 1 {
+		t.Errorf("opened %d connections for 3 requests, want 1", n)
+	}
+}
+
+func TestOnlyHTTPSIsRead(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("{}"))
+	}))
+	t.Cleanup(server.Close)
+	s := &system{config: systemConfig{ID: "s"}}
+
+	var into any
+	if err := s.get(context.Background(), server.Client(), server.URL+"/gbfs.json", &into); err == nil {
+		t.Error("read a feed over plain http")
+	}
+	for _, config := range defaultSystems(testAppKey) {
+		if !strings.HasPrefix(config.Discovery+config.BikePoints, "https://") {
+			t.Errorf("%s isn't read over https", config.ID)
+		}
+	}
 }

@@ -291,7 +291,7 @@ func stationsOf(systemID string, languages []string, infos []stationInfo, feed s
 	stations := make([]countdownapi.BikeStation, 0, len(infos))
 	for _, info := range infos {
 		status, ok := statuses[info.ID]
-		if !ok {
+		if !ok || !somewhere(info.Lat, info.Lon) {
 			continue
 		}
 		name := info.Name.in(languages)
@@ -372,7 +372,7 @@ func vehiclesOf(systemID string, feed vehicleStatusFeed, types map[string]vehicl
 	}
 	vehicles := make([]countdownapi.BikeVehicle, 0, len(all))
 	for _, v := range all {
-		if bool(v.IsReserved || v.IsDisabled) || docking[v.StationID] {
+		if bool(v.IsReserved || v.IsDisabled) || docking[v.StationID] || !somewhere(v.Lat, v.Lon) {
 			continue
 		}
 		t, known := types[v.VehicleTypeID]

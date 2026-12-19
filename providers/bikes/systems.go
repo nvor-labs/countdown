@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/nvor-labs/countdown-api/go/countdownapi"
@@ -22,6 +24,15 @@ const userAgent = "countdown-provider-bikes"
 const infoEvery = time.Hour
 
 const maxFeedBytes = 64 << 20
+
+// maxDrainBytes is the most of an unread answer read to the end, so its connection can be used again.
+const maxDrainBytes = 64 << 10
+
+// defaultRest is how long a system that answers 429 is left alone when it doesn't say, and maxRest the longest.
+const (
+	defaultRest = 5 * time.Minute
+	maxRest     = time.Hour
+)
 
 // systemConfig is a bike-share system to read: its GBFS feeds, from Discovery, or with BikePoints TfL's docks, from
 // there. Name, Operator and Attribution, where set, stand in for what its system_information says.
@@ -89,6 +100,25 @@ type system struct {
 
 	latest *snapshot
 	reach  bounds
+
+	cached    map[string]cachedFeed
+	restUntil time.Time
+}
+
+// cachedFeed is a feed's last answer and its ETag, read again when the feed answers 304 Not Modified.
+type cachedFeed struct {
+	etag string
+	body []byte
+}
+
+// tooManyRequests is a 429 Too Many Requests, with its Retry-After.
+type tooManyRequests struct {
+	url        string
+	retryAfter string
+}
+
+func (e *tooManyRequests) Error() string {
+	return fmt.Sprintf("%s: %d %s", e.url, http.StatusTooManyRequests, http.StatusText(http.StatusTooManyRequests))
 }
 
 // snapshot is what a system has at a time: its stations and vehicles, with no distances yet.
@@ -98,10 +128,14 @@ type snapshot struct {
 	vehicles []countdownapi.BikeVehicle
 }
 
-// due is whether to read the system this cycle: one not read yet, one whose information is due again, or one with
-// anything near enough to a position to matter.
+// due is whether to read the system this cycle: not while it has asked to be left alone, and otherwise one not read
+// yet, one whose information is due again, one that had nothing, or one with anything near enough to a position to
+// matter.
 func (s *system) due(positions []countdownapi.BikePosition, now time.Time) bool {
-	if s.latest == nil || now.Sub(s.infoAt) >= infoEvery {
+	if now.Before(s.restUntil) {
+		return false
+	}
+	if s.latest == nil || !s.reach.ok || now.Sub(s.infoAt) >= infoEvery {
 		return true
 	}
 	for _, p := range positions {
@@ -113,8 +147,30 @@ func (s *system) due(positions []countdownapi.BikePosition, now time.Time) bool 
 }
 
 // refresh reads the system's feeds. With its information read before, a failure to read it again leaves the old,
-// and is tried again next cycle.
+// and is tried again next cycle, or once a 429's Retry-After has passed.
 func (s *system) refresh(ctx context.Context, client *http.Client, now time.Time) error {
+	err := s.read(ctx, client, now)
+	if limited, ok := errors.AsType[*tooManyRequests](err); ok {
+		s.restUntil = now.Add(retryAfter(limited.retryAfter, now))
+	}
+	return err
+}
+
+// retryAfter is how long a Retry-After, in seconds or as a date, asks to wait, within reason.
+func retryAfter(header string, now time.Time) time.Duration {
+	wait := time.Duration(-1)
+	if seconds, err := strconv.Atoi(header); err == nil {
+		wait = time.Duration(seconds) * time.Second
+	} else if at, err := http.ParseTime(header); err == nil {
+		wait = at.Sub(now)
+	}
+	if wait <= 0 {
+		return defaultRest
+	}
+	return min(wait, maxRest)
+}
+
+func (s *system) read(ctx context.Context, client *http.Client, now time.Time) error {
 	if s.config.BikePoints != "" {
 		return s.refreshBikePoints(ctx, client, now)
 	}
@@ -217,8 +273,13 @@ func (s *system) readStatus(ctx context.Context, client *http.Client, now time.T
 	return snap, nil
 }
 
-func (s *system) get(ctx context.Context, client *http.Client, url string, into any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+// get reads a feed into into. A feed that sent an ETag is asked whether it changed, and its last answer read again if
+// it hasn't.
+func (s *system) get(ctx context.Context, client *http.Client, rawURL string, into any) error {
+	if u, err := url.Parse(rawURL); err != nil || u.Scheme != "https" {
+		return fmt.Errorf("%s isn't an https URL", rawURL)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return err
 	}
@@ -226,18 +287,51 @@ func (s *system) get(ctx context.Context, client *http.Client, url string, into 
 	for name, value := range s.config.Headers {
 		req.Header.Set(name, value)
 	}
+	last, cached := s.cached[rawURL]
+	if cached {
+		req.Header.Set("If-None-Match", last.etag)
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s: %s", url, resp.Status)
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxDrainBytes))
+		_ = resp.Body.Close()
+	}()
+	var body []byte
+	switch {
+	case resp.StatusCode == http.StatusOK:
+		body, err = io.ReadAll(io.LimitReader(resp.Body, maxFeedBytes+1))
+		if err != nil {
+			return fmt.Errorf("%s: %w", rawURL, err)
+		}
+		if len(body) > maxFeedBytes {
+			return fmt.Errorf("%s: over %d bytes", rawURL, maxFeedBytes)
+		}
+		s.remember(rawURL, resp.Header.Get("ETag"), body)
+	case resp.StatusCode == http.StatusNotModified && cached:
+		body = last.body
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return &tooManyRequests{url: rawURL, retryAfter: resp.Header.Get("Retry-After")}
+	default:
+		return fmt.Errorf("%s: %s", rawURL, resp.Status)
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxFeedBytes)).Decode(into); err != nil {
-		return fmt.Errorf("%s: %w", url, err)
+	if err := json.Unmarshal(body, into); err != nil {
+		return fmt.Errorf("%s: %w", rawURL, err)
 	}
 	return nil
+}
+
+func (s *system) remember(rawURL, etag string, body []byte) {
+	if etag == "" {
+		delete(s.cached, rawURL)
+		return
+	}
+	if s.cached == nil {
+		s.cached = map[string]cachedFeed{}
+	}
+	s.cached[rawURL] = cachedFeed{etag: etag, body: body}
 }
 
 func firstOf(values ...string) string {

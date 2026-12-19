@@ -2,9 +2,14 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/redis/go-redis/v9"
 )
 
 func TestRedisOptions(t *testing.T) {
@@ -30,6 +35,11 @@ func TestRedisOptions(t *testing.T) {
 			name:     "password from the url",
 			env:      map[string]string{"REDIS_URL": "redis://:from-url@127.0.0.1:6379/0"},
 			wantAddr: "127.0.0.1:6379", wantPassword: "from-url",
+		},
+		{
+			name:     "user and password from the url",
+			env:      map[string]string{"REDIS_URL": "redis://countdown:from-url@redis.internal:6379/1"},
+			wantAddr: "redis.internal:6379", wantDB: 1, wantPassword: "from-url",
 		},
 		{
 			name: "REDIS_PASSWORD wins over the url's",
@@ -112,6 +122,90 @@ func TestLoggerWritesTheFieldsVictoriaLogsReads(t *testing.T) {
 	for _, field := range []string{"time", "msg"} {
 		if _, ok := info[field]; ok {
 			t.Errorf("want no %q field: the log driver stamps the time, and VictoriaLogs reads _msg", field)
+		}
+	}
+}
+
+func TestTheTfLAppKeyIsTrimmedAndItsAbsenceWarned(t *testing.T) {
+	var logs bytes.Buffer
+	if got := tflAppKey(func(string) string { return " key\n" }, newLogger(&logs)); got != "key" {
+		t.Errorf("app key %q, want %q", got, "key")
+	}
+	if logs.Len() != 0 {
+		t.Errorf("want no warning with a key:\n%s", &logs)
+	}
+
+	if got := tflAppKey(func(string) string { return "  " }, newLogger(&logs)); got != "" {
+		t.Errorf("app key %q, want none", got)
+	}
+	if !strings.Contains(logs.String(), "TFL_APP_KEY") || !strings.Contains(logs.String(), `"level":"warn"`) {
+		t.Errorf("want a warning naming TFL_APP_KEY:\n%s", &logs)
+	}
+}
+
+func TestForwardWarnsWhenTheSubscriptionCloses(t *testing.T) {
+	var logs bytes.Buffer
+	messages := make(chan *redis.Message, 1)
+	changed := make(chan struct{}, 1)
+	messages <- &redis.Message{}
+	close(messages)
+
+	forward(context.Background(), messages, changed, newLogger(&logs))
+
+	if len(changed) != 1 {
+		t.Error("want the change passed on")
+	}
+	if !strings.Contains(logs.String(), `"level":"warn"`) {
+		t.Errorf("want a warning:\n%s", &logs)
+	}
+}
+
+func TestForwardIsQuietWhenStopped(t *testing.T) {
+	var logs bytes.Buffer
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	forward(ctx, make(chan *redis.Message), make(chan struct{}, 1), newLogger(&logs))
+
+	if logs.Len() != 0 {
+		t.Errorf("want no log:\n%s", &logs)
+	}
+}
+
+func TestTheClientOnlyConnectsToPublicAddresses(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("{}"))
+	}))
+	t.Cleanup(server.Close)
+
+	if resp, err := newHTTPClient(nil).Get(server.URL); err != nil {
+		t.Fatalf("without a check: %v", err)
+	} else {
+		_ = resp.Body.Close()
+	}
+	if _, err := newHTTPClient(publicOnly).Get(server.URL); err == nil {
+		t.Error("connected to a loopback address")
+	}
+}
+
+func TestPublicOnly(t *testing.T) {
+	for address, public := range map[string]bool{
+		"151.101.1.1:443":       true,
+		"[2a04:4e42::1]:443":    true,
+		"127.0.0.1:443":         false,
+		"[::1]:443":             false,
+		"10.0.0.8:443":          false,
+		"172.16.4.4:443":        false,
+		"192.168.1.1:443":       false,
+		"100.64.0.1:443":        false,
+		"169.254.169.254:80":    false,
+		"[fe80::1]:443":         false,
+		"[fd00::1]:443":         false,
+		"[::ffff:10.0.0.1]:443": false,
+		"0.0.0.0:443":           false,
+	} {
+		if err := publicOnly("tcp", address, nil); (err == nil) != public {
+			t.Errorf("%s: error %v, want public %v", address, err, public)
 		}
 	}
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"strings"
 	"testing"
@@ -236,4 +237,31 @@ func deref(n *int) any {
 		return nil
 	}
 	return *n
+}
+
+func TestStationsAndVehiclesNowhereAreLeftOut(t *testing.T) {
+	infos := []stationInfo{
+		{ID: "null-island", Lat: 0, Lon: 0},
+		{ID: "nan", Lat: math.NaN(), Lon: 1},
+		{ID: "inf", Lat: 1, Lon: math.Inf(1)},
+		{ID: "south", Lat: -90.5, Lon: 1},
+		{ID: "kept", Lat: 1, Lon: 1},
+	}
+	var statuses stationStatusFeed
+	for _, info := range infos {
+		statuses.Stations = append(statuses.Stations, stationStatus{ID: info.ID})
+	}
+	vehicles := vehicleStatusFeed{Vehicles: []vehicleStatus{
+		{Lat: 0, Lon: 0}, {Lat: math.NaN(), Lon: 1}, {Lat: 1, Lon: 180.5}, {Lat: 2, Lon: 2},
+	}}
+
+	stations := stationsOf("s", nil, infos, statuses, nil)
+	free := vehiclesOf("s", vehicles, nil, nil)
+
+	if len(stations) != 1 || stations[0].ID != "kept" {
+		t.Errorf("want only the station somewhere, got %+v", stations)
+	}
+	if len(free) != 1 || free[0].Latitude != 2 {
+		t.Errorf("want only the vehicle somewhere, got %+v", free)
+	}
 }
