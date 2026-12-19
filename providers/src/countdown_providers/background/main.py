@@ -5,17 +5,20 @@ publishes with, beside each, what the key doesn't say (`v1:background-place:<wea
 its country and its notice boards' postcodes). An e-paper screen draws no background, so its place isn't there and
 costs nothing.
 
-Every INTERVAL_S, for each place, it works out from the stored forecast which part of the day is due (logic.py: each is
-made LEAD before it starts). One not made yet is made: dawn new, each later part relit from the one before it, by the
-first model that answers (countdown_shared.openai.images: OpenAI's), else the curated picture with `fallback: true`,
-which is tried again after logic.RETRY. Its bytes go to `v1:background-image:<sha256>`, written here through a second
-client that answers bytes (the runner's decodes), and the day's list to `v1:background:<weather key>`, which the runner
-writes after: so the list never names a picture that isn't there. Both are the store contract's, kept two days.
+Every INTERVAL_S, and when the weather provider announces a new forecast (keys.WEATHER_CHANGED), it works out for each
+place, from the stored forecast, which picture is due (logic.target: each part of the day's is made LEAD before it
+starts, and a place with nothing showing gets one that shows at once). One not made yet is made: dawn new, each later
+part relit from the one before it, by the first model that answers (countdown_shared.openai.images: OpenAI's), else the
+curated picture with `fallback: true`, which is tried again after logic.RETRY. Its bytes go to
+`v1:background-image:<sha256>`, written here through a second client that answers bytes (the runner's decodes), and the
+day's list to `v1:background:<weather key>`, which the runner writes after: so the list never names a picture that
+isn't there. Both are the store contract's, kept two days.
 
-The day's list starts again at the place's dawn, so until then screens keep the night before's. A place with no
-forecast stored (its provider is down, or new), or none of its own yet under `v1:background-place:`, waits for one. A
-picture takes about a minute, so a place is a batch of its own (batch_size 1): each is written as it's made, and a
-stop is noticed between places. A cycle with several places due takes a few minutes; the next one simply starts late.
+The day's list starts again at the place's dawn, so until then screens keep the night before's; a place without one
+gets the night before's, in that day's list. A place with no forecast stored (its provider is down, or new), or none of
+its own yet under `v1:background-place:`, waits for one. A picture takes about a minute, so a place is a batch of its
+own (batch_size 1): each is written as it's made, and a stop is noticed between places. A cycle with several places due
+takes a few minutes; the next one simply starts late.
 
 A place is always a town or city picked from GeoNames, so its name and weather key, and the prompt, are logged with
 each picture: what was asked, whether it was new or a relight, and which model made it in how long, or why it's the
@@ -70,6 +73,8 @@ class BackgroundProvider:
     interval_s = INTERVAL_S
     # A place at a time: its picture takes about a minute, and is written (and a stop noticed) before the next's.
     batch_size = 1
+    # A new place's first forecast, written after the config save's nudge has already run this (see weather.main).
+    wakes_on = (keys.WEATHER_CHANGED,)
 
     def __init__(
         self,
@@ -115,27 +120,28 @@ class BackgroundProvider:
         place = Place(weather_key, stored_place.name, stored_place.country, frozenset(stored_place.postcodes))
         now = self.now()
         day = logic.day_of(forecast, now)
-        weather = None
-        phase = logic.due(day, now) if day else None
-        if day is not None and phase is not None:
-            weather = logic.weather_at(forecast, day, phase)
-        if day is None or phase is None or weather is None:
+        if day is None:
             return None
         stored = _json(its_day)
-        images_so_far = stored["images"] if stored and stored.get("local_date") == day.local_date.isoformat() else []
-        if logic.next_step(images_so_far, phase, now) == "keep":
+        target = logic.target(day, stored, now)
+        if target is None:
             return None
+        weather = logic.weather_for(forecast, day, target.weather_at)
+        if weather is None:
+            return None
+        phase, local_date = target.phase, target.local_date
+        images_so_far = stored["images"] if stored and stored.get("local_date") == local_date.isoformat() else []
         context = Context(
-            local_date=day.local_date,
+            local_date=local_date,
             weather=weather,
-            occasions=logic.occasions(day.local_date),
-            bank_holiday=await self._bank_holiday(place, day.local_date),
+            occasions=logic.occasions(local_date),
+            bank_holiday=await self._bank_holiday(place, local_date),
             warnings=await self._warnings(place),
         )
         prompt = logic.prompt(place, phase, context)
         source = logic.reference(images_so_far, phase)
         reference = await self.pictures.get(keys.background_image(source["digest"])) if source else None
-        made = f"{place.name} ({weather_key}), {day.local_date.isoformat()}'s {phase} background"
+        made = f"{place.name} ({weather_key}), {local_date.isoformat()}'s {phase} background"
         if isinstance(reference, bytes) and source:
             prompt = logic.RELIGHT + prompt
             logger.info("Making %s as a relight of its %s picture; the prompt:\n%s", made, source["phase"], prompt)
@@ -146,7 +152,7 @@ class BackgroundProvider:
         digest = hashlib.sha256(picture).hexdigest()
         image = {
             "phase": phase,
-            "starts_at": logic.iso_minute(day.starts[phase]),
+            "starts_at": logic.iso_minute(target.starts_at),
             "digest": digest,
             "made_at": logic.iso_utc(now),
             "fallback": fallback,
@@ -156,7 +162,7 @@ class BackgroundProvider:
         return StoredBackground.model_validate(
             {
                 "location": weather_key,
-                "local_date": day.local_date.isoformat(),
+                "local_date": local_date.isoformat(),
                 "images": logic.with_image(images_so_far, image),
             }
         )

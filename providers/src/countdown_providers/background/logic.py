@@ -5,6 +5,9 @@ sunrise, day 90 minutes after it, dusk an hour before sunset and night 45 minute
 sunrise and sunset. Each is made LEAD before it starts, from the forecast for that hour, so a change in the weather is
 caught; dawn is a new picture, and each later one relights the one before, so the view is the same all day.
 
+A place with nothing to show (new, or its list cleared) gets a picture that shows at once (target): before dawn's LEAD,
+the night before's, made with the weather now; in a LEAD, the part of the day showing now rather than the coming one.
+
 A picture's prompt is the day's scene (a place with scenes of its own, like London, goes through them a day at a time,
 each with its subject up high and a calm foreground), in that part of the day's light, the season and that hour's
 weather, the day's occasions (a hand-kept calendar: Halloween, Christmas, Eurovision... never the news), a UK bank
@@ -106,14 +109,18 @@ class Weather:
     wind_kmh: float | None
 
 
-def weather_at(stored: StoredForecast, day: Day, phase: BackgroundPhase) -> Weather | None:
-    """Return the weather an hour into the part of the day (early afternoon for the day); None without a forecast."""
+def weather_moment(day: Day, phase: BackgroundPhase) -> datetime:
+    """Return when the part of the day's weather is taken: an hour into it (early afternoon for the day)."""
+    if phase == "day":
+        return datetime.combine(day.local_date, datetime.min.time(), day.offset).replace(hour=13)
+    return day.starts[phase] + timedelta(hours=1)
+
+
+def weather_for(stored: StoredForecast, day: Day, at: datetime) -> Weather | None:
+    """Return the weather in the hour of `at`, with the day's figures; None if the forecast hasn't that hour."""
     forecast = stored.forecast
     hourly, daily = forecast.hourly, forecast.daily
-    at = day.starts[phase] + timedelta(hours=1)
-    if phase == "day":
-        at = datetime.combine(day.local_date, datetime.min.time(), day.offset).replace(hour=13)
-    hour = at.strftime("%Y-%m-%dT%H")
+    hour = at.astimezone(day.offset).strftime("%Y-%m-%dT%H")
     try:
         index = next(i for i, time in enumerate(hourly["time"]) if str(time).startswith(hour))
         code = int(hourly["weather_code"][index])
@@ -459,6 +466,64 @@ def next_step(images: list[dict[str, Any]], phase: BackgroundPhase, now: datetim
     if made["fallback"] and now - datetime.fromisoformat(made["made_at"]) >= RETRY:
         return "make"
     return "keep"
+
+
+@dataclass(frozen=True)
+class Target:
+    """The picture to make next: its day (which list it goes in), part of the day, when it shows, and whose weather."""
+
+    local_date: date
+    phase: BackgroundPhase
+    starts_at: datetime
+    weather_at: datetime
+
+
+def target(day: Day, stored: dict[str, Any] | None, now: datetime) -> Target | None:
+    """Return the picture the place should have made at `now`, given its stored list (JSON); None if it has it.
+
+    Before dawn's LEAD, that is the night before's, in its day's list, with the weather now. A place with nothing
+    showing yet in a LEAD gets the part of the day showing now, which the next cycle relights into the coming one.
+    """
+    phase = due(day, now)
+    if phase is None:
+        on = day.local_date - timedelta(days=1)
+        images = _images_on(stored, on)
+        if next_step(images, "night", now) == "keep":
+            return None
+        own_start = day.starts["night"] - timedelta(days=1)
+        return Target(on, "night", _starts_at(stored, images, "night", own_start, now), now.astimezone(day.offset))
+    images = _images_on(stored, day.local_date)
+    if not images and phase != "dawn" and now < day.starts[phase]:
+        phase = PHASES[PHASES.index(phase) - 1]
+    if next_step(images, phase, now) == "keep":
+        return None
+    starts_at = _starts_at(stored, images, phase, day.starts[phase], now)
+    return Target(day.local_date, phase, starts_at, weather_moment(day, phase))
+
+
+def _images_on(stored: dict[str, Any] | None, on: date) -> list[dict[str, Any]]:
+    if stored and stored.get("local_date") == on.isoformat():
+        return stored.get("images", [])
+    return []
+
+
+def _starts_at(
+    stored: dict[str, Any] | None,
+    images: list[dict[str, Any]],
+    phase: BackgroundPhase,
+    own_start: datetime,
+    now: datetime,
+) -> datetime:
+    """Return when a picture shows: a place with nothing showing gets one at once, else at its part's own start.
+
+    A retried fallback keeps its start, so the place isn't left with nothing showing until then.
+    """
+    if replaced := next((image for image in images if image["phase"] == phase), None):
+        return datetime.fromisoformat(replaced["starts_at"])
+    showing = stored.get("images", []) if stored else []
+    if any(datetime.fromisoformat(image["starts_at"]) <= now for image in showing):
+        return own_start
+    return min(own_start, now.astimezone(own_start.tzinfo))
 
 
 def reference(images: list[dict[str, Any]], phase: BackgroundPhase) -> dict[str, Any] | None:
