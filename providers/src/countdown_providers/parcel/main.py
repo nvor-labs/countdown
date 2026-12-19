@@ -15,9 +15,9 @@ screen is awake (POLL_FROM_HOUR..POLL_UNTIL_HOUR, in its time zone), so a key se
 and none overnight. A cycle started early by `v1:sub:changed` (some config was saved) only asks the devices whose key is
 new or changed, or whose status key is gone: the config save deletes `v1:parcels` and `v1:parcels-status` whenever a
 key is posted, so a missing status is the signal to try the key afresh (a refused one too). A tick holds every key to
-MIN_GAP_S between requests. The runner doesn't say which a cycle is, so the provider listens on `v1:sub:changed` too,
-as countdown-server's loop did: a cycle with a message since the last is a nudge's (fetch). The first, as the process
-starts, is a tick's.
+MIN_GAP_S between requests. The runner doesn't say which a cycle is, so the provider goes by its own clock, as the glow
+provider does: the runner only runs a cycle on a tick or a nudge, so a cycle in the same interval as the last is a
+nudge's (fetch). The first, as the process starts, is a tick's.
 
 A 401 writes `invalid_key` and stops asking that key until the next nudge; a 429 writes `rate_limited` and leaves the
 key alone until Parcel says (or BACKOFF_S). Any other failure only loses that device's poll: its parcels expire if it
@@ -47,10 +47,9 @@ import time
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import requests
-from redis import RedisError
 
 from countdown_api import internal
 from countdown_api import keys as api_keys
@@ -59,7 +58,7 @@ from countdown_providers.broker import InternalApiError
 from countdown_providers.config import Settings
 from countdown_providers.parcel import client as parcel_client
 from countdown_providers.runner import serve
-from countdown_shared.core.log_format import configure_logging, error_reason
+from countdown_shared.core.log_format import configure_logging
 from countdown_shared.store import keys, render_queue
 
 if TYPE_CHECKING:
@@ -67,7 +66,6 @@ if TYPE_CHECKING:
 
     import redis
     from pydantic import BaseModel
-    from redis.client import PubSub
 
     from countdown_providers.broker import InternalClient
 
@@ -94,6 +92,11 @@ ALWAYS_SHOWN = frozenset({"out_for_delivery", "exception"})
 CARRIERS_TTL_S = 24 * 60 * 60
 TTL_S = keys.PARCELS_TTL_S
 STATUS_TTL_S = api_keys.PARCELS_STATUS_TTL_S
+# How early a cycle may start before a tick and still be that tick's, not a nudge's: the runner sleeps until the tick,
+# and a sleep can end a moment early.
+TICK_SLACK_S = 5.0
+# The zone a screen goes by when the one the broker lists isn't one Python knows (the countdown-api contract's default).
+DEFAULT_ZONE = "Europe/London"
 # Where the broker lists the devices to poll (the store contract's listParcelTargets).
 TARGETS_PATH = internal.LIST_PARCEL_TARGETS.path()
 # More than a shard will ever have: every subscribed device is one batch, so the broker is asked once a cycle.
@@ -240,6 +243,14 @@ def _int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+def _known_zone(zone: str) -> str:
+    try:
+        ZoneInfo(zone)
+    except ZoneInfoNotFoundError, ValueError:
+        return DEFAULT_ZONE
+    return zone
+
+
 def wanted_from(answer: dict[str, Any]) -> list[Wanted]:
     """Return the devices to poll from the broker's answer; raise TargetsError if any of it isn't as expected."""
     targets = answer.get("targets")
@@ -263,7 +274,7 @@ def wanted_from(answer: dict[str, Any]) -> list[Wanted]:
             msg = "a target's fields aren't as expected"
             raise TargetsError(msg)
         kept_s = kept_hours * 60 * 60
-        wanted.append(Wanted(device_id, api_key, zone, days_ahead, kept_s))
+        wanted.append(Wanted(device_id, api_key, _known_zone(zone), days_ahead, kept_s))
     return wanted
 
 
@@ -294,8 +305,8 @@ class ParcelProvider:
         self.clock = clock
         self._deliveries = deliveries
         self._carrier_names = carrier_names
-        # Subscribed to `v1:sub:changed` on the first cycle, to tell a nudge's cycle from a tick's (see _nudged).
-        self._pubsub: PubSub | None = None
+        # The interval the last cycle ran in, to tell a nudge's cycle from a tick's (see _nudged).
+        self._tick: int | None = None
         # By device id: the key last asked with (kept in memory only), when, and the screen's window then.
         self._asked: dict[str, tuple[str, float, tuple[int | None, int]]] = {}
         # Devices whose key Parcel refused, by the key: not asked again until a nudge.
@@ -315,7 +326,7 @@ class ParcelProvider:
     async def fetch(self, ids: list[str]) -> dict[str, BaseModel]:
         """Poll the devices among `ids` the broker lists, writing each as it's polled; return nothing to write.
 
-        Whether a config save started the cycle is told from the messages on `v1:sub:changed` (see _nudged).
+        Whether a config save started the cycle is told by the clock (see _nudged).
         """
         await asyncio.to_thread(self._fetch_blocking, ids)
         return {}
@@ -324,35 +335,15 @@ class ParcelProvider:
         return self.run_cycle(ids, nudged=self._nudged())
 
     def _nudged(self) -> bool:
-        """Whether a message came on `v1:sub:changed` since the last cycle: a config save, which woke the runner.
+        """Whether this cycle runs in the same interval as the last: a config save's, which woke the runner early.
 
-        The runner wakes on the same message, and reads the subscriptions before fetch() asks, so it's here by then;
-        one that comes during a cycle runs another, which sees it. The first cycle subscribes, and is a tick's, as the
-        process's first was in countdown-server's loop. If Redis drops the subscription, the cycle is a tick's, and the
-        next subscribes again.
+        The runner runs a cycle only on a tick or on `v1:sub:changed`, so one between two ticks is a nudge's. A cycle
+        within TICK_SLACK_S of a tick is that tick's (a sleep can end a moment early). The first is a tick's, as the
+        process's first was in countdown-server's loop.
         """
-        if self._pubsub is None:
-            pubsub = self.store.pubsub()
-            try:
-                pubsub.subscribe(keys.SUB_CHANGED)
-            except RedisError as e:
-                pubsub.close()
-                logger.warning(
-                    "Parcel: couldn't listen on %s (%s); trying again next cycle", keys.SUB_CHANGED, error_reason(e)
-                )
-                return False
-            self._pubsub = pubsub
-            return False
-        nudged = False
-        try:
-            # Every message that's waiting (and the subscription's own confirmation, at first), none waited for.
-            while (message := self._pubsub.get_message(timeout=0)) is not None:
-                nudged = nudged or message["type"] == "message"
-        except RedisError as e:
-            self._pubsub.close()
-            self._pubsub = None
-            logger.warning("Parcel: lost %s (%s); listening again next cycle", keys.SUB_CHANGED, error_reason(e))
-            return False
+        tick = int((self.clock() + TICK_SLACK_S) // self.interval_s)
+        nudged = tick == self._tick
+        self._tick = tick
         return nudged
 
     def run_cycle(self, ids: list[str], *, nudged: bool) -> int:
@@ -501,13 +492,18 @@ def main() -> None:
         logger.warning("No INTERNAL_API_TOKEN: the broker can't be asked which devices to poll, so nothing is written")
     # A session of its own for Parcel, used only from the provider's worker thread.
     session = requests.Session()
+    store = settings.sync_redis()
     provider = ParcelProvider(
         client,
-        settings.sync_redis(),
+        store,
         deliveries=functools.partial(parcel_client.deliveries, session=session),
         carrier_names=functools.partial(parcel_client.carrier_names, session=session),
     )
-    asyncio.run(serve(provider, settings))
+    try:
+        asyncio.run(serve(provider, settings))
+    finally:
+        store.close()
+        session.close()
 
 
 if __name__ == "__main__":

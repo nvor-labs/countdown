@@ -7,8 +7,8 @@ against `responses`. Nor is the broker's internal API, which lists the devices t
 polled are those both subscribed (`v1:sub:parcel`, the runner's ids) and listed by the broker.
 
 A cycle a config save started (a nudge) asks only the devices whose key is new; the runner doesn't say which a cycle
-is, so the provider listens on `v1:sub:changed` itself (see ParcelProvider.fetch). `run_cycle` takes it outright, as
-the old provider's `nudged` did.
+is, so the provider goes by its own clock (see ParcelProvider.fetch). `run_cycle` takes it outright, as the old
+provider's `nudged` did.
 """
 
 import asyncio
@@ -22,7 +22,6 @@ from urllib.parse import parse_qs, urlsplit
 
 import fakeredis
 import pytest
-import redis
 import requests
 import responses
 
@@ -862,7 +861,7 @@ def test_a_cycle_without_a_message_is_a_tick_whenever_it_starts(clock, broker, f
 
 
 def test_a_nudge_just_after_a_tick_is_a_nudge_still(clock, broker, fake):
-    """Told by the message, not the time: a key saved again right after a tick is asked at once."""
+    """A key saved again right after a tick is asked at once."""
     store = Store()
     store.subscribe(DEVICE)
     runner = ProviderRunner(make_provider(store.sync, clock, broker, fake), store.runner)
@@ -875,6 +874,37 @@ def test_a_nudge_just_after_a_tick_is_a_nudge_still(clock, broker, fake):
 
     assert len(fake.keys) == 2
     assert stored(store.sync) is not None
+
+
+def test_a_nudge_is_told_from_a_tick_by_the_clock_alone(clock, broker, fake):
+    """Without listening on `v1:sub:changed` itself: a cycle between two ticks can only be a nudge's."""
+    store = Store()
+    store.subscribe(DEVICE)
+    provider = make_provider(store.sync, clock, broker, fake)
+    runner = ProviderRunner(provider, store.runner)
+    asyncio.run(runner.run_cycle())
+    store.sync.delete(status_key(DEVICE))
+
+    clock.now += 60
+    asyncio.run(runner.run_cycle())
+
+    assert len(fake.keys) == 2
+    assert not hasattr(provider, "_pubsub")
+
+
+def test_a_cycle_a_moment_before_a_tick_is_that_ticks(clock, broker, fake):
+    store = Store()
+    store.subscribe(DEVICE)
+    fake.answer = client.InvalidKeyError("Parcel refused the key")
+    runner = ProviderRunner(make_provider(store.sync, clock, broker, fake), store.runner)
+    asyncio.run(runner.run_cycle())
+    store.sync.delete(status_key(DEVICE))
+
+    # The runner's sleep ended a moment early: still the next tick's cycle, which leaves a refused key alone.
+    clock.now += parcel.INTERVAL_S - 1
+    asyncio.run(runner.run_cycle())
+
+    assert len(fake.keys) == 1
 
 
 def test_overnight_only_a_nudge_asks(broker, fake):
@@ -895,31 +925,6 @@ def test_overnight_only_a_nudge_asks(broker, fake):
     _nudge(store)
     asyncio.run(runner.run_cycle())
     assert fake.keys == [KEY]
-
-
-def test_losing_the_subscription_makes_the_cycle_a_tick_and_it_listens_again(clock, broker, fake, caplog):
-    store = Store()
-    store.subscribe(DEVICE)
-    provider = make_provider(store.sync, clock, broker, fake)
-    runner = ProviderRunner(provider, store.runner)
-    asyncio.run(runner.run_cycle())
-    store.sync.delete(status_key(DEVICE), parcels_key(DEVICE))
-    lost = provider._pubsub
-    lost.get_message = lambda **_: (_ for _ in ()).throw(redis.ConnectionError("Error reading from 127.0.0.1:6379"))
-
-    clock.now += 60
-    with caplog.at_level(logging.WARNING):
-        asyncio.run(runner.run_cycle())
-    assert len(fake.keys) == 1
-    assert "ConnectionError" in caplog.text
-    assert "127.0.0.1" not in caplog.text
-
-    # Subscribed again: the next save's nudge is heard.
-    clock.now += 60
-    asyncio.run(runner.run_cycle())
-    _nudge(store)
-    asyncio.run(runner.run_cycle())
-    assert len(fake.keys) == 2
 
 
 def test_the_broker_unreachable_keeps_whats_stored_through_the_runner(clock, broker, fake):
@@ -969,31 +974,6 @@ def test_the_parcel_provider_loads_none_of_the_developers_github():
     assert loaded.strip() == "[]"
 
 
-def test_a_subscription_that_fails_makes_the_cycle_a_tick_and_is_tried_again(clock, broker, fake, caplog, monkeypatch):
-    store = Store()
-    store.subscribe(DEVICE)
-    provider = make_provider(store.sync, clock, broker, fake)
-    runner = ProviderRunner(provider, store.runner)
-    real = store.sync.pubsub
-    failing = Mock()
-    failing.subscribe.side_effect = redis.ConnectionError("Error connecting to 127.0.0.1:6379")
-    monkeypatch.setattr(store.sync, "pubsub", lambda: failing)
-
-    with caplog.at_level(logging.WARNING):
-        asyncio.run(runner.run_cycle())
-    assert fake.keys == [KEY]
-    assert "ConnectionError" in caplog.text
-    assert "127.0.0.1" not in caplog.text
-    failing.close.assert_called_once()
-
-    monkeypatch.setattr(store.sync, "pubsub", real)
-    store.sync.delete(status_key(DEVICE))
-    asyncio.run(runner.run_cycle())  # subscribes: a tick's, within the gap, so not asked
-    _nudge(store)
-    asyncio.run(runner.run_cycle())
-    assert fake.keys == [KEY, KEY]
-
-
 # The store contract's internal API (countdown_api.internal): its path, and its examples of the broker's answers.
 
 INTERNAL = fixtures.load("internal_providers.json")
@@ -1021,3 +1001,39 @@ def test_the_contracts_example_targets_are_read_as_they_are_meant(sync_store, cl
     # One account's two screens: Parcel is asked once, and both are written.
     assert fake.keys == ["example-parcel-key-not-a-real-one"]
     assert all(stored(sync_store, parcels_key(device_id)) is not None for device_id in broker.subscribed)
+
+
+def test_a_target_in_a_zone_python_doesnt_know_goes_by_the_default(sync_store, clock, fake):
+    answer = {
+        "targets": [
+            {"device_id": DEVICE, "api_key": KEY, "timezone": "Mars/Olympus", "days_ahead": 1, "kept_hours": 4},
+            {"device_id": "other", "api_key": KEY, "timezone": "../etc", "days_ahead": None, "kept_hours": 4},
+        ]
+    }
+
+    assert [want.zone for want in parcel.wanted_from(answer)] == [parcel.DEFAULT_ZONE, parcel.DEFAULT_ZONE]
+
+    broker = FakeBroker({})
+    broker.answer = answer
+    broker.subscribed = [DEVICE]
+    Run(make_provider(sync_store, clock, broker, fake), broker)()
+    assert stored(sync_store) is not None
+
+
+def test_main_closes_its_store_client_and_session_when_it_stops(monkeypatch):
+    monkeypatch.setenv("INTERNAL_API_TOKEN", "")
+    monkeypatch.setattr(parcel, "configure_logging", lambda: None)
+    store, session = Mock(), Mock()
+    monkeypatch.setattr(parcel.Settings, "sync_redis", lambda _self: store)
+    monkeypatch.setattr(parcel.requests, "Session", lambda: session)
+
+    async def serve(provider, settings, *, redis=None):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(parcel, "serve", serve)
+
+    with pytest.raises(KeyboardInterrupt):
+        parcel.main()
+
+    store.close.assert_called_once()
+    session.close.assert_called_once()
