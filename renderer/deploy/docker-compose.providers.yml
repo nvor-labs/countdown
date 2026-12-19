@@ -190,8 +190,8 @@ services:
         max-file: "3"
 
   # Los Angeles: LA Metro's rail stations' and bus stops' departures (v1:sub:lametro), from Swiftly's GTFS-realtime
-  # feeds. Needs SWIFTLY_API_KEY; without it, it logs a warning and writes nothing. The key isn't in OpenBao yet, so
-  # there's no swiftly.env here: a follow-up adds it to secrets-map.json and this service's env_file.
+  # feeds, with SWIFTLY_API_KEY (swiftly.env); without it, it logs a warning and writes nothing. Swiftly allows 180
+  # requests per 15 minutes per key, shared by dev and prod: two feeds every 30 s each is 120.
   lametro:
     <<: *provider
     image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
@@ -199,6 +199,7 @@ services:
     environment: *store
     env_file:
       - ${SECRETS_DIR:?set by deploy.sh}/redis.env
+      - ${SECRETS_DIR:?set by deploy.sh}/swiftly.env
     logging:
       driver: json-file
       options:

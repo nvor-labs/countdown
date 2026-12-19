@@ -60,12 +60,12 @@ Set up once in the repo's settings (see also the [README](../../../README.md#one
   `DEPLOY_SSH_KNOWN_HOSTS`, the same as countdown-server's for that host. The user must be in the `docker` group.
 - In OpenBao (KV v2 at `secret/`), the values `secrets-map.json` lists as `<path>#<key>`: `REDIS_PASSWORD` at
   `countdown/<env>/redis` (`dev` or `prod`), `INTERNAL_API_TOKEN` at `countdown/<env>/internal#api_token`, and
-  `TFL_APP_KEY`, `OPENAI_API_KEY` and `BINABLE_API_KEY`, which both environments share. `REDIS_PASSWORD` and
+  `TFL_APP_KEY`, `OPENAI_API_KEY`, `BINABLE_API_KEY` and `SWIFTLY_API_KEY`, which both environments share. `REDIS_PASSWORD` and
   `INTERNAL_API_TOKEN` are the ones countdown-server uses for that environment, or the pool and providers can't log in
   to Redis or the broker. A missing path or key fails the deploy. The shared action
   `nvorkinn/.github/actions/openbao-secrets` logs in with the job's GitHub OIDC token as the role `countdown-<env>`
   (bound to this repository and the environment) and writes them into `redis.env`, `tfl.env`, `openai.env`,
-  `binable.env` and `internal.env`, which the compose files list as `env_file`. It writes every file in the map,
+  `binable.env`, `swiftly.env` and `internal.env`, which the compose files list as `env_file`. It writes every file in the map,
   whether or not a service lists it, and compose reads only those listed, so a file no service uses yet is harmless. To add one, add it to cloud-stack's `openbao/mapping.tsv` with this repository's roles as readers, run its
   `configure.sh`, write the value, and add it to `secrets-map.json`.
 - Optionally in each, variables `COUNTDOWN_APP_HOST` and `COUNTDOWN_SITE_NAME`: the pairing screen's website and the

@@ -191,7 +191,7 @@ Settings > Environments:
   ACL must let `tag:ci` reach the host on port 22. `ORACLE_SSH_TOKEN` keeps its name from when dev ran on Oracle.
 - `DEPLOY_*` and `ORACLE_SSH_TOKEN` are the host's, as for countdown-server; `DEPLOY_SSH_KNOWN_HOSTS` holds its host key.
 - `REDIS_PASSWORD`, `TFL_APP_KEY`, `OPENAI_API_KEY` (the background provider's), `BINABLE_API_KEY` (the bins
-  provider's) and `INTERNAL_API_TOKEN` (the broker's internal API's, `countdown/<environment>/internal`, shared with
+  provider's), `SWIFTLY_API_KEY` (the LA Metro provider's) and `INTERNAL_API_TOKEN` (the broker's internal API's, `countdown/<environment>/internal`, shared with
   countdown-server) are not GitHub secrets: they are in [OpenBao](https://openbao.vorkinn.org), and
   `renderer/deploy/secrets-map.json` says which `<path>#<key>` under `secret/` fills each. The deploy reads them with
   the shared action `nvorkinn/.github/actions/openbao-secrets` (the same one countdown-server uses), which logs in with
