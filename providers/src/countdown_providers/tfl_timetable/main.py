@@ -48,6 +48,8 @@ DIRECTIONS = ("inbound", "outbound")
 CLOSED = frozenset({"Planned Closure", "Closed", "Suspended"})
 # How far ahead a closure hides a line's timetable: overnight, to the morning's first trains.
 CLOSURE_AHEAD = timedelta(hours=12)
+# A stop not asked for in this long is no longer subscribed: what was kept for it is forgotten.
+FORGET_AFTER = timedelta(days=1)
 DIVISION = "england-and-wales"
 
 
@@ -93,10 +95,12 @@ class TflTimetableProvider:
         self.source = source
         self.holiday_reader = holidays
         self.now = now
-        # NaPTAN id -> the stop TfL resolved it to (its lines). Only grows.
+        # NaPTAN id -> the stop TfL resolved it to (its lines).
         self.stops: dict[str, TflStop] = {}
         # (stop id, line id, direction) -> the London day it was fetched on, and TfL's answer.
         self.timetables: dict[tuple[str, str, str], tuple[date, TimetableResponse]] = {}
+        # NaPTAN id -> when it was last asked for: one not asked for in FORGET_AFTER is no longer subscribed.
+        self.asked: dict[str, datetime] = {}
 
     def output_key(self, item_id: str) -> str:
         """Write to the stop's timetable key."""
@@ -109,6 +113,7 @@ class TflTimetableProvider:
 
     def _fetch_blocking(self, ids: list[str], holidays: Mapping[date, str]) -> dict[str, StoredTimetable]:
         now = self.now()
+        self._forget_unasked(ids, now)
         results: dict[str, StoredTimetable] = {}
         for stop_id in ids:
             try:
@@ -119,6 +124,17 @@ class TflTimetableProvider:
             if stored is not None:
                 results[stop_id] = stored
         return results
+
+    def _forget_unasked(self, ids: list[str], now: datetime) -> None:
+        """Forget the stops not asked for in FORGET_AFTER. By time: a batch has only some of the cycle's stops."""
+        self.asked.update(dict.fromkeys(ids, now))
+        gone = {stop_id for stop_id, asked in self.asked.items() if now - asked > FORGET_AFTER}
+        if not gone:
+            return
+        for stop_id in gone:
+            del self.asked[stop_id]
+            self.stops.pop(stop_id, None)
+        self.timetables = {key: value for key, value in self.timetables.items() if key[0] not in gone}
 
     def _fetch_stop(self, stop_id: str, now: datetime, holidays: Mapping[date, str]) -> StoredTimetable | None:
         stop = self.stops.get(stop_id)

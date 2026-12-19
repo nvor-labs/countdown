@@ -196,6 +196,23 @@ def test_a_failed_timetable_fetch_keeps_yesterdays_copy(caplog):
     assert "secret" not in caplog.text
 
 
+def test_a_stop_no_longer_asked_for_is_forgotten_and_another_batchs_is_kept():
+    provider, _, clock = make_provider()
+    asyncio.run(provider.fetch([KENNINGTON]))
+
+    # Another batch of the same cycle.
+    clock["now"] = NOW + timedelta(minutes=1)
+    asyncio.run(provider.fetch(["940GZZLUOVL"]))
+    assert KENNINGTON in provider.stops
+    assert any(key[0] == KENNINGTON for key in provider.timetables)
+
+    # Unsubscribed: not asked for since.
+    clock["now"] = NOW + timedelta(days=2)
+    asyncio.run(provider.fetch(["940GZZLUOVL"]))
+    assert KENNINGTON not in provider.stops
+    assert not any(key[0] == KENNINGTON for key in provider.timetables)
+
+
 def test_bank_holidays_come_from_the_store():
     redis = fakeredis.FakeAsyncRedis(decode_responses=True)
     value = {
