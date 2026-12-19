@@ -41,8 +41,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
-from urllib.parse import quote
 
+import requests
+
+from countdown_api import internal
 from countdown_api import keys as store_keys
 from countdown_api.models import PodcastProgress, StoredPodcasts
 from countdown_providers.broker import InternalApiError
@@ -68,12 +70,13 @@ INTERVAL_S = 15 * 60
 TICK_SLACK_S = 60
 # More than a shard ever has: every subscribed device is one batch, so a cycle shares what it reads (see the module).
 ONE_BATCH = 1_000_000
-TARGETS_PATH = "/internal/providers/nrk/targets"
+# The store contract's listNrkTargets.
+TARGETS_PATH = internal.LIST_NRK_TARGETS.path()
 
 
 def token_path(owner: str) -> str:
-    """Return the internal API's path for the owner's NRK token."""
-    return f"/internal/providers/nrk/owners/{quote(owner, safe='')}/token"
+    """Return the internal API's path for the owner's NRK token (the store contract's getNrkToken)."""
+    return internal.GET_NRK_TOKEN.path(owner_id=owner)
 
 
 @dataclass(frozen=True)
@@ -118,14 +121,23 @@ class NrkProvider:
     interval_s = INTERVAL_S
     batch_size = ONE_BATCH
 
-    def __init__(self, client: InternalClient, redis: Redis, *, clock: Callable[[], float] = time.time) -> None:
+    def __init__(
+        self,
+        client: InternalClient,
+        redis: Redis,
+        *,
+        clock: Callable[[], float] = time.time,
+        session: requests.Session | None = None,
+    ) -> None:
         """Ask the broker through `client` (this provider's own); `redis` is the runner's, to see what's stored.
 
-        `clock` gives the time in epoch seconds (for the tests).
+        NRK is asked through `session` (a new one by default), used only from the worker thread. `clock` gives the
+        time in epoch seconds (for the tests).
         """
         self.client = client
         self.redis = redis
         self.clock = clock
+        self.session = session or requests.Session()
         # By device id: what it was last read for, and when, so a nudge reads only the devices that changed.
         self._read: dict[str, _Read] = {}
 
@@ -214,7 +226,9 @@ class NrkProvider:
         """Return the device's shows, in order, with the owner's progress; None when NRK couldn't be read for them."""
         if want.owner not in cycle.favourites:
             try:
-                cycle.favourites[want.owner] = self._call(want.owner, nrk.favourites, cycle)
+                cycle.favourites[want.owner] = self._call(
+                    want.owner, lambda token, user_id: nrk.favourites(token, user_id, session=self.session), cycle
+                )
             except nrk.NrkError as error:
                 logger.warning("NRK: couldn't read an owner's favourites: %s", error)
                 cycle.favourites[want.owner] = None
@@ -249,8 +263,9 @@ class NrkProvider:
         """
         if podcast_id not in cycle.shows:
             try:
-                episodes = nrk.episodes(podcast_id, podcasts.MAX_EPISODES)
-                show = podcasts.show_of(podcast_id, nrk.podcast(podcast_id), episodes, pinned=False)
+                episodes = nrk.episodes(podcast_id, podcasts.MAX_EPISODES, session=self.session)
+                catalogue = nrk.podcast(podcast_id, session=self.session)
+                show = podcasts.show_of(podcast_id, catalogue, episodes, pinned=False)
                 cycle.shows[podcast_id] = {"show": show, "progresses": podcasts.progresses_link(episodes)}
             except nrk.NotFoundError:
                 logger.info("NRK: has no show a device lists; leaving it out")
@@ -268,7 +283,11 @@ class NrkProvider:
             answer = None
             try:
                 if href and episode_ids:
-                    answer = self._call(owner, lambda token, user_id: nrk.progresses(token, user_id, href), cycle)
+                    answer = self._call(
+                        owner,
+                        lambda token, user_id: nrk.progresses(token, user_id, href, session=self.session),
+                        cycle,
+                    )
             except nrk.NotFoundError:
                 answer = None
             except nrk.NrkError as error:

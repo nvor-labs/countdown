@@ -65,13 +65,17 @@ def _psapi(
     *,
     token: str | None = None,
     params: dict[str, Any] | None = None,
+    session: requests.Session | None = None,
 ) -> requests.Response:
-    """GET a psapi path, with `token` as the bearer if given; raise NrkError (or a subclass) unless it answers 2xx."""
+    """GET a psapi path, with `token` as the bearer if given; raise NrkError (or a subclass) unless it answers 2xx.
+
+    Through `session` if given, so its connections are reused.
+    """
     headers = {"Accept": PSAPI_ACCEPT, "User-Agent": USER_AGENT}
     if token is not None:
         headers["Authorization"] = f"Bearer {token}"
     try:
-        response = requests.get(f"{PSAPI_BASE}{path}", params=params, headers=headers, timeout=TIMEOUT)
+        response = (session or requests).get(f"{PSAPI_BASE}{path}", params=params, headers=headers, timeout=TIMEOUT)
     except requests.RequestException as error:
         # The error's type only: its text quotes the URL, which has NRK's id for the person.
         msg = f"Couldn't reach NRK for {step} ({type(error).__name__})"
@@ -84,30 +88,31 @@ def _segment(value: str) -> str:
     return quote(value, safe="")
 
 
-def favourites(token: str, user_id: str) -> Any:  # noqa: ANN401 -- NRK's JSON
+def favourites(token: str, user_id: str, *, session: requests.Session | None = None) -> Any:  # noqa: ANN401 -- NRK's JSON
     """Return the person's favourites as NRK answers them (radio.nrk.no's "Mitt innhold"), those they marked."""
     path = f"/radio/userdata/{_segment(user_id)}/favourites"
     params = {"favouriteType": "manual", "sortOrder": "descending", "pageSize": 50}
-    return _json(_psapi(path, "the favourites", token=token, params=params), "the favourites")
+    return _json(_psapi(path, "the favourites", token=token, params=params, session=session), "the favourites")
 
 
-def podcast(podcast_id: str) -> dict[str, Any]:
+def podcast(podcast_id: str, *, session: requests.Session | None = None) -> dict[str, Any]:
     """Return the catalogue's show (radio/catalog/podcast/<id>). NotFoundError for none."""
-    answer = _json(_psapi(f"/radio/catalog/podcast/{_segment(podcast_id)}", "a show"), "a show")
+    answer = _json(_psapi(f"/radio/catalog/podcast/{_segment(podcast_id)}", "a show", session=session), "a show")
     return answer if isinstance(answer, dict) else {}
 
 
-def episodes(podcast_id: str, page_size: int) -> dict[str, Any]:
+def episodes(podcast_id: str, page_size: int, *, session: requests.Session | None = None) -> dict[str, Any]:
     """Return the show's newest `page_size` episodes, newest first, as the catalogue answers them."""
     path = f"/radio/catalog/podcast/{_segment(podcast_id)}/episodes"
-    answer = _json(_psapi(path, "a show's episodes", params={"pageSize": page_size, "sort": "desc"}), "episodes")
+    params = {"pageSize": page_size, "sort": "desc"}
+    answer = _json(_psapi(path, "a show's episodes", params=params, session=session), "episodes")
     return answer if isinstance(answer, dict) else {}
 
 
-def progresses(token: str, user_id: str, href: str) -> Any:  # noqa: ANN401 -- NRK's JSON
+def progresses(token: str, user_id: str, href: str, *, session: requests.Session | None = None) -> Any:  # noqa: ANN401 -- NRK's JSON
     """Return the person's progress on a page of episodes: the `progresses` link that page has, for their id."""
     path = href.replace("{userId}", _segment(user_id))
     if not path.startswith("/radio/userdata/"):
         msg = "a progresses link that isn't the person's userdata"
         raise NrkError(msg)
-    return _json(_psapi(path, "the progresses", token=token), "the progresses")
+    return _json(_psapi(path, "the progresses", token=token, session=session), "the progresses")
