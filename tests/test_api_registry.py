@@ -284,7 +284,8 @@ def test_a_client_that_cannot_be_built_stands_in_as_failed(unbuildable_spotify, 
     assert isinstance(registry.clients["spotify"], FailedClient)
     assert registry.statuses()["spotify"] == ClientStatus.ERROR
     assert "tfl" in registry.clients
-    assert "Error building spotify client" in caplog.text
+    assert "Error building spotify client: ValueError" in caplog.text
+    assert "can't build" not in caplog.text  # an error's text may name the screen's place
 
 
 @responses.activate
@@ -441,15 +442,16 @@ def test_an_expired_key_is_logged_without_a_traceback(store, caplog):
 
 def test_a_client_that_raises_is_logged_with_its_traceback(caplog):
     """So the journal shows where it went wrong, not just the exception's message."""
-    registry = registry_with(weather=FakeClient(ConnectionError("down")))
+    registry = registry_with(weather=FakeClient(ConnectionError("down at 51.5,-0.1")))
 
     registry.poll()
 
     (record,) = [r for r in caplog.records if "Error updating weather" in r.getMessage()]
     assert record.levelno == logging.ERROR
-    assert isinstance(record.exc_info[1], ConnectionError)
+    assert record.getMessage() == "Error updating weather: ConnectionError"
     assert "Traceback" in caplog.text
     assert "_update" in caplog.text
+    assert "51.5" not in caplog.text  # the traceback without the error's text, which may name the screen's place
 
 
 def test_a_clients_own_message_is_its_panel():

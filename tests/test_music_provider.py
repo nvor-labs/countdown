@@ -270,9 +270,9 @@ def _cycle(runner):
 def _run(runner, fake_spotify=None):
     fake_spotify = fake_spotify or FakeSpotify()
     with (
-        patch.object(spotify_api.requests, "get", side_effect=fake_spotify.get),
+        patch.object(spotify_api.SESSION, "get", side_effect=fake_spotify.get),
         # The refresh token is the broker's: the provider never asks Spotify for a token.
-        patch.object(spotify_api.requests, "post", side_effect=AssertionError("asked Spotify for a token")),
+        patch.object(spotify_api.SESSION, "post", side_effect=AssertionError("asked Spotify for a token")),
     ):
         return _cycle(runner)
 
@@ -622,12 +622,12 @@ def test_redis_down_is_logged_by_the_runner_and_tried_next_tick(device, broker, 
     provider = MusicProvider(broker, fakeredis.FakeRedis(server=down, decode_responses=True), clock=lambda: FETCHED_AT)
     runner = ProviderRunner(provider, fakeredis.FakeAsyncRedis(server=server, decode_responses=True))
 
-    with patch.object(spotify_api.requests, "get", side_effect=FakeSpotify().get):
+    with patch.object(spotify_api.SESSION, "get", side_effect=FakeSpotify().get):
         asyncio.run(runner.run_cycle())
 
     assert "couldn't fetch 1 ids: ConnectionError" in caplog.text
     provider.store = provider.art.store = store
-    with patch.object(spotify_api.requests, "get", side_effect=FakeSpotify().get):
+    with patch.object(spotify_api.SESSION, "get", side_effect=FakeSpotify().get):
         asyncio.run(runner.run_cycle())
     # The top lists weren't counted as fetched while they couldn't be written.
     assert store.get(top_key(device_id)) is not None
@@ -1046,7 +1046,7 @@ def test_the_main_imports_without_pillow_or_the_renderer():
 
 def test_spotify_is_asked_with_the_token_and_answers_as_it_came():
     payload = {"currently_playing": {"name": "Now"}, "queue": [], "extra": {"kept": True}}
-    with patch.object(spotify_api.requests, "get", return_value=_response(payload)) as get:
+    with patch.object(spotify_api.SESSION, "get", return_value=_response(payload)) as get:
         assert spotify_api.get_queue("token") == payload
         assert spotify_api.get_currently_playing("token") == payload
         assert spotify_api.get_users_top_items("token", "artists", {"time_range": "short_term"}) == payload
@@ -1062,13 +1062,29 @@ def test_spotify_is_asked_with_the_token_and_answers_as_it_came():
 
 
 def test_spotify_nothing_playing_is_empty():
-    with patch.object(spotify_api.requests, "get", return_value=_response(None, 204)):
+    with patch.object(spotify_api.SESSION, "get", return_value=_response(None, 204)):
         assert spotify_api.get_queue("token") == {}
+
+
+@pytest.mark.parametrize("status", [401, 429, 503])
+def test_an_error_without_a_body_raises_rather_than_reads_as_nothing_playing(status):
+    with (
+        patch.object(spotify_api.SESSION, "get", return_value=_response(None, status)),
+        pytest.raises(requests.HTTPError) as raised,
+    ):
+        spotify_api.get_currently_playing("token")
+
+    assert raised.value.response.status_code == status
+
+
+def test_an_empty_ok_answer_is_nothing_playing():
+    with patch.object(spotify_api.SESSION, "get", return_value=_response(None, 200)):
+        assert spotify_api.get_currently_playing("token") == {}
 
 
 def test_a_token_spotify_refuses_raises_with_its_status():
     with (
-        patch.object(spotify_api.requests, "get", return_value=_response({"error": {}}, 401)),
+        patch.object(spotify_api.SESSION, "get", return_value=_response({"error": {}}, 401)),
         pytest.raises(requests.HTTPError) as raised,
     ):
         spotify_api.get_queue("token")
@@ -1167,6 +1183,7 @@ def test_a_cover_that_lapsed_or_was_evicted_is_fetched_again(art, binary, image_
         ({"status": 404}, "couldn't fetch"),
         ({"body": b"<html>", "content_type": "text/html"}, "isn't an image"),
         ({"body": b"x" * (MAX_ART_BYTES + 1), "content_type": "image/jpeg"}, "is over"),
+        ({"status": 302, "headers": {"Location": ELSEWHERE_URL}}, "couldn't fetch"),
     ],
 )
 def test_a_cover_that_cant_be_stored_is_left_out_and_tried_again_next_cycle(  # noqa: PLR0913, PLR0917 -- the fixtures

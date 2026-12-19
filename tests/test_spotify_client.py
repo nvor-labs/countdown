@@ -139,6 +139,33 @@ def test_update_raises_on_a_malformed_queue(store, client):
         asyncio.run(client.update())
 
 
+@pytest.mark.parametrize(
+    "stored",
+    [
+        {"spotify": {"currently_playing": {"name": "missing everything else"}}},
+        {"spotify": NOTHING_PLAYING, "spotify_top": {"long_term": {"tracks": "not a list"}}},
+    ],
+)
+def test_a_malformed_key_keeps_the_area_for_its_poll_to_fail(store, client, rotation_clock, stored):
+    """Only the Spotify area says it could not connect (ApiRegistry.poll): the layout is still worked out."""
+    put(store, **stored)
+
+    assert client.is_idle() is False
+
+
+@pytest.mark.parametrize("playing", [True, False])
+def test_a_render_reads_each_key_once(store, client, rotation_clock, monkeypatch, playing):
+    put(store, spotify=QUEUE, spotify_top=SPOTIFY_TOP, playing=playing)
+    reads = []
+    get = store.get
+    monkeypatch.setattr(store, "get", lambda key: reads.append(key) or get(key))
+
+    client.is_idle()
+    asyncio.run(client.update())
+
+    assert sorted(reads) == sorted(set(reads))
+
+
 @pytest.mark.parametrize("style", ["hero", "card"])
 def test_the_configs_style_reaches_both_pages(store, style, rotation_clock):
     client = SpotifyClient(TEST_DEVICE_ID, MusicSettings(spotify=True, style=style))
@@ -159,15 +186,18 @@ def test_with_nothing_anywhere_it_says_so(store, client):
     assert (panel.title, panel.message) == ("Spotify", "Nothing playing on:")
 
 
-def test_the_area_is_folded_away_only_while_nothing_plays_and_nothing_visits(store, client, rotation_clock):
+def test_the_area_is_folded_away_only_while_nothing_plays_and_nothing_visits(store, rotation_clock):
+    def is_idle():
+        return SpotifyClient(TEST_DEVICE_ID, MusicSettings(spotify=True)).is_idle()  # a render's own client
+
     put(store, spotify=QUEUE, spotify_top=SPOTIFY_TOP)
-    assert client.is_idle() is False
+    assert is_idle() is False
     put(store, spotify=NOTHING_PLAYING, spotify_top=SPOTIFY_TOP)
-    assert client.is_idle() is False  # a visit's minute
+    assert is_idle() is False  # a visit's minute
     rotation_clock.at_minute(1)
-    assert client.is_idle() is True
+    assert is_idle() is True
     rotation_clock.at_minute(TOP_WHEN_IDLE_EVERY_S // 60)
-    assert client.is_idle() is False
+    assert is_idle() is False
 
 
 def test_a_visit_with_nothing_to_show_stays_folded_away(store, client, rotation_clock):

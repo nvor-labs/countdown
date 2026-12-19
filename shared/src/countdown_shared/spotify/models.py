@@ -74,8 +74,11 @@ class Playback(BaseModel):
         return track.id is not None and self.track_id == track.id
 
     def is_playing_now(self, track: Track, now: datetime) -> bool:
-        """Whether `track` is playing at `now`: this is its position, it was playing, and it was read recently."""
-        return self.is_of(track) and self.is_playing and timedelta(0) <= now - self.fetched_at <= PLAYBACK_FRESH
+        """Whether `track` is playing at `now`: this is its position, it was playing, and it was read recently.
+
+        Read "after" `now` counts as just read, as the clock may run behind the provider's.
+        """
+        return self.is_of(track) and self.is_playing and max(now - self.fetched_at, timedelta(0)) <= PLAYBACK_FRESH
 
     def is_paused(self, track: Track) -> bool:
         """Whether `track` is paused: this is its position, and the player was not playing."""

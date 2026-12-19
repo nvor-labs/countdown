@@ -10,6 +10,8 @@ from typing import Any
 import requests
 
 API_URL = "https://api.spotify.com/v1"
+# One connection pool for every call: the provider asks Spotify several times a cycle, a cycle at a time.
+SESSION = requests.Session()
 
 
 def get_queue(access_token: str) -> dict[str, Any]:
@@ -39,14 +41,19 @@ def get_users_top_items(access_token: str, type_: str, params: dict[str, str]) -
 
 
 def _get(path: str, access_token: str, params: dict[str, str] | None = None) -> dict[str, Any]:
-    """GET a Web API path with `access_token` and return its JSON; {} for an empty answer (204)."""
-    response = requests.get(
+    """GET a Web API path with `access_token` and return its JSON; {} for an empty answer (204).
+
+    Raises requests.HTTPError for an error answer, with a body or without.
+    """
+    response = SESSION.get(
         f"{API_URL}{path}",
         headers={"Authorization": f"Bearer {access_token}"},
         timeout=10,
         params=params,
     )
-    if response.status_code == HTTPStatus.NO_CONTENT or not response.content:
+    if response.status_code == HTTPStatus.NO_CONTENT:
         return {}
     response.raise_for_status()
+    if not response.content:
+        return {}
     return response.json()

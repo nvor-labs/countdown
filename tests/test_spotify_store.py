@@ -41,6 +41,7 @@ COVERS = fixtures.load("music_art.json")
 ART = fixtures.read_bytes("music_art.jpg")
 DEVICE_ID = TEST_DEVICE_ID
 NOTHING_PLAYING = {"currently_playing": None, "queue": []}
+PAUSED = {**PLAYER, "spotify_playback": PLAYER["spotify_playback"] | {"is_playing": False}}
 
 
 def put(store, player=PLAYER, top=TOP, *, fresh=True):
@@ -143,7 +144,7 @@ def test_every_page_is_drawn_from_the_store_without_a_call(store, style, rotatio
     with responses.RequestsMock() as nothing:  # nothing registered: any request would fail
         client = SpotifyClient(TEST_DEVICE_ID, settings)
         found = [asyncio.run(client.update())]  # playing
-        put(store, fresh=False)  # then nothing is: every top page visits in turn
+        put(store, PAUSED)  # then nothing is: every top page visits in turn
         found += visits(client, len(TOP_PERIODS), rotation_clock)
         assert len(nothing.calls) == 0
 
@@ -275,7 +276,7 @@ def test_a_missing_player_key_is_nothing_playing(store, rotation_clock):
 @responses.activate
 def test_a_missing_key_says_the_music_is_not_available(store, rotation_clock):
     """The top lists' key has expired while they visit: nothing older than its TTL is drawn."""
-    put(store, top=None, fresh=False)
+    put(store, PAUSED, top=None)
     client = SpotifyClient(TEST_DEVICE_ID, MusicSettings(spotify=True))
 
     with pytest.raises(NoStoredMusicError):
@@ -302,7 +303,7 @@ def test_a_queue_the_provider_couldnt_fetch_is_not_available(store):
 def test_a_missing_time_range_raises(store, rotation_clock):
     top = copy.deepcopy(TOP)
     del top["spotify"]["long_term"]
-    put(store, top=top, fresh=False)  # nothing playing: the 12 months' top lists visit
+    put(store, PAUSED, top=top)  # nothing playing: the 12 months' top lists visit
     client = SpotifyClient(TEST_DEVICE_ID, MusicSettings(spotify=True))
 
     with pytest.raises(NoStoredMusicError):
@@ -403,6 +404,11 @@ def test_a_paused_player_is_nothing_playing(store, rotation_clock):
 def test_a_position_read_long_ago_is_not_playing(store, rotation_clock):
     """The provider stopped fetching (or Spotify did): nothing says it is still playing."""
     assert is_idle_with(store, rotation_clock, player_read_at(BETWEEN_VISITS - timedelta(minutes=5)))
+
+
+def test_a_position_read_a_moment_ahead_of_the_renderers_clock_is_playing(store, rotation_clock):
+    """The provider's clock a little ahead of the renderer's mustn't fold the area away."""
+    assert not is_idle_with(store, rotation_clock, player_read_at(BETWEEN_VISITS + timedelta(seconds=2)))
 
 
 def test_a_visit_with_nothing_to_show_stays_on_the_player(store, rotation_clock):

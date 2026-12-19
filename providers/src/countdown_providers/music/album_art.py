@@ -17,6 +17,7 @@ its URL, which says what someone is listening to.
 """
 
 import logging
+from http import HTTPStatus
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
@@ -127,8 +128,11 @@ class AlbumArt:
         if host in self._down:
             return None
         try:
-            with self.session.get(url, timeout=TIMEOUT_S, stream=True) as response:
-                response.raise_for_status()
+            # Only the host Spotify named is called, never one it redirects to.
+            with self.session.get(url, timeout=TIMEOUT_S, stream=True, allow_redirects=False) as response:
+                if response.status_code != HTTPStatus.OK:
+                    # A redirect too: logged by its status, as a 404 is.
+                    raise requests.HTTPError(response=response)
                 content_type = response.headers.get("Content-Type", "")
                 if not content_type.startswith("image/"):
                     logger.warning("Music: a cover from %s isn't an image (%s); not storing it", host, content_type)
