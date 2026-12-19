@@ -254,6 +254,11 @@ services:
     pull_policy: always
     restart: unless-stopped
     network_mode: host
+    # A static binary that writes no files: nothing to grant it.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
     env_file:
       - ${SECRETS_DIR:?set by deploy.sh}/redis.env
       - ${SECRETS_DIR:?set by deploy.sh}/tfl.env

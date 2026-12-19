@@ -15,6 +15,9 @@ on:
         type: string
         required: true
 
+# A rollback is found by this name: an earlier successful run that promoted the same tag.
+run-name: Promote ${{ inputs.tag }}
+
 permissions:
   contents: read
 
@@ -29,6 +32,7 @@ jobs:
     permissions:
       contents: read
       deployments: read
+      actions: read # this workflow's earlier runs, for a rollback
     env:
       TAG: ${{ inputs.tag }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -41,6 +45,8 @@ jobs:
       - name: Check the tag was released and deployed
         run: |
           set -euo pipefail
+          # The deploy runs this run's deploy.yml, so only main's.
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "Promote from main, not $GITHUB_REF" >&2; exit 1; }
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Not a release tag (vX.Y.Z): $TAG" >&2; exit 1; }
           git rev-parse --verify --quiet "refs/tags/$TAG" > /dev/null || { echo "No tag $TAG" >&2; exit 1; }
           # The tag's commit (an annotated tag is an object of its own), which is what a deployment records as its sha
@@ -64,10 +70,9 @@ jobs:
             return 1
           }
 
-          # dev is the gate; production counts too, for a rollback to a tag that was in production.
+          # dev is the gate. dev-qa is its old name, which the releases before the rename were deployed to.
           found=''
-          # The old names (dev-qa, production) are the ones the releases before the rename were deployed to.
-          for environment in dev prod dev-qa production; do
+          for environment in dev dev-qa; do
             rc=0
             deployed "$environment" || rc=$?
             case "$rc" in
@@ -76,7 +81,15 @@ jobs:
               *) echo "Could not read $environment's deployments" >&2; exit 1 ;;
             esac
           done
-          [ -n "$found" ] || { echo "$TAG ($sha) has no successful dev or prod deployment" >&2; exit 1; }
+          # A rollback to a tag that was in production. Not prod's deployments: this workflow runs on main's head, so
+          # they are recorded on that commit rather than the tag's.
+          if [ -z "$found" ]; then
+            runs="$(gh api -X GET --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/promote.yml/runs" -f status=success \
+              --jq '.workflow_runs[] | select(.display_title == "Promote " + env.TAG) | .id')" \
+              || { echo "Could not read this workflow's runs" >&2; exit 1; }
+            if [ -n "$runs" ]; then found="prod (run $(head -1 <<< "$runs"))"; fi
+          fi
+          [ -n "$found" ] || { echo "$TAG ($sha) has no successful dev deployment and was never promoted" >&2; exit 1; }
           echo "$TAG ($sha) is on main and was deployed to $found"
 
   # The one manual gate: the reviewers of approve-prod (Settings > Environments). Not on `prod`, so that

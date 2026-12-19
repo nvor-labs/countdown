@@ -122,7 +122,11 @@ jobs:
           DOCKERFILE: ${{ matrix.file }}
         run: |
           base="$(awk '$1 == "FROM" && $2 ~ /^python:/ && NF == 2 { b = $2 } END { print b }' "$DOCKERFILE")"
-          echo "upgrades=$(docker run --rm "$base" sh -c 'apt-get update -qq && apt list --upgradable 2>/dev/null' | sha256sum | cut -c1-16)" | tee -a "$GITHUB_OUTPUT"
+          # The Dockerfile's FROM names the build argument, which setup-uv set from .tool-versions.
+          base="${base//\$\{UV_PYTHON\}/${UV_PYTHON:?}}"
+          # Its own assignment, so a failed run fails the step instead of hashing nothing.
+          pending="$(docker run --rm "$base" sh -c 'apt-get update -qq && apt list --upgradable 2>/dev/null')"
+          echo "upgrades=$(sha256sum <<< "$pending" | cut -c1-16)" | tee -a "$GITHUB_OUTPUT"
       - name: Build and push by digest
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0

@@ -30,11 +30,32 @@ files=(docker-compose.providers.yml docker-compose.renderer.yml)
 # project, so take that one's containers down first. Does nothing once they're gone.
 docker compose -p countdown-renderers down --remove-orphans
 
+# Pulls now and then fail with containerd's "lease does not exist" and work on another try. Up to three tries for that
+# error alone: anything else (a container that never starts) fails at once. The same as countdown-server's.
+retry_lost_lease() {
+  local attempt log
+  log="$(mktemp)"
+  for attempt in 1 2 3; do
+    if "$@" >"$log" 2>&1; then
+      cat "$log"
+      rm -f "$log"
+      return 0
+    fi
+    cat "$log"
+    if ! grep -q 'lease does not exist' "$log" || [ "$attempt" -eq 3 ]; then
+      rm -f "$log"
+      return 1
+    fi
+    echo "Lost a containerd lease (attempt $attempt of 3); trying again"
+    sleep 5
+  done
+}
+
 for file in "${files[@]}"; do
-  docker compose -f "$file" pull
+  retry_lost_lease docker compose -f "$file" pull
   # Waits for the containers to be running, and fails the deploy if one isn't. --pull never, as the pull above just
   # did (each service's pull_policy: always would otherwise check every image again).
-  docker compose -f "$file" up -d --pull never --remove-orphans --wait --wait-timeout 120
+  retry_lost_lease docker compose -f "$file" up -d --pull never --remove-orphans --wait --wait-timeout 120
   docker compose -f "$file" ps
 done
 
