@@ -9,7 +9,7 @@ provider (tfl_timetable), which runs in this process beside it, stores each stop
 marked `scheduled`, until TfL predicts it again.
 
 A failed request is logged by its reason (log_format.error_reason: its type and status), never its text: that quotes
-the URL, and TfL's app key is in it (`app_key=`).
+the URL, with the stops it asked about.
 """
 
 import asyncio

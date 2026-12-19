@@ -94,13 +94,15 @@ return {'again', slug, queued_at, now_ms}
 )
 
 # KEYS: lease, again, queued, jobs. ARGV: the worker's token, the device id, the queued flag's TTL. Returns 1 if a job
-# had come during the render (and so the screen is queued again), else 0.
+# had come during the render (and so the screen is queued again), else 0. A worker whose lease lapsed changes nothing:
+# the again flag is the new lease holder's.
 _RELEASE = (
     _NOW_MS
     + """
-if redis.call('GET', KEYS[1]) == ARGV[1] then
-  redis.call('DEL', KEYS[1])
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then
+  return 0
 end
+redis.call('DEL', KEYS[1])
 if redis.call('DEL', KEYS[2]) == 0 then
   return 0
 end

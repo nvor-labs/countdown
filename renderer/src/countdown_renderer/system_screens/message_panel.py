@@ -1,5 +1,6 @@
 """A short message drawn in place of a panel that has nothing to show."""
 
+import functools
 from math import floor
 from typing import TYPE_CHECKING, override
 
@@ -13,6 +14,13 @@ if TYPE_CHECKING:
     from countdown_renderer.utils.clock import ClockFormat
 
 TITLE = ImageFont.truetype(str(FONTS_DIR / "Ubuntu-Medium.ttf"), 28)
+
+
+@functools.cache
+def logo_image(name: str) -> Image.Image:
+    """Return the logo `name` (a file in images/), read once and its file closed. Callers mustn't change it."""
+    with Image.open(IMAGES_DIR / name) as image:
+        return image.copy()
 
 
 class MessagePanel(Panel):
@@ -36,7 +44,7 @@ class MessagePanel(Panel):
 
         if self.logo:
             draw.text((image_width / 2, 5), _(self.message), "black", font=UBUNTU_BOLD, anchor="ma")
-            logo = Image.open(IMAGES_DIR / self.logo)
+            logo = logo_image(self.logo).copy()
             logo.thumbnail((image_width - 10, image_height - 30), reducing_gap=None)  # one pass, as spotify_panel
             img.paste(logo, (floor((image_width - logo.size[0]) / 2), 25), logo)
         else:

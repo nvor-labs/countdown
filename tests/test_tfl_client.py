@@ -80,7 +80,8 @@ def test_a_tube_station_is_found_inside_an_interchange_with_modes_and_places_of_
     assert isinstance(stop, MetroStopPoint)
     assert stop.common_name == "Heathrow Terminals 2 & 3 Underground Station"
     assert [line.id for line in stop.lines] == ["piccadilly"]
-    assert tfl.calls[0].request.params == {"app_key": "app-key"}
+    assert tfl.calls[0].request.headers["app_key"] == "app-key"
+    assert "app-key" not in tfl.calls[0].request.url
 
 
 def test_a_bus_stop_is_found_with_or_without_a_letter(tfl):
@@ -111,3 +112,23 @@ def test_tfl_failing_still_raises(tfl):
 
     with pytest.raises(requests.HTTPError):
         TflSource(requests.Session()).resolve(HEATHROW)
+
+
+def test_no_app_key_sends_no_app_key_header(tfl):
+    tfl.get(f"{TFL_URL}/StopPoint/{HEATHROW}", json=INTERCHANGE)
+
+    TflSource(requests.Session()).resolve(HEATHROW)
+
+    assert "app_key" not in tfl.calls[0].request.headers
+
+
+def test_ids_are_quoted_as_path_segments_and_joined_with_commas(tfl):
+    tfl.get(f"{TFL_URL}/Line/a%2Fb,c%3Fd/Status", json=[])
+    tfl.get(f"{TFL_URL}/StopPoint/..%2FRoad/Disruption", json=[])
+    tfl.get(f"{TFL_URL}/StopPoint/{HEATHROW}%2Fx", json=INTERCHANGE)
+
+    source = TflSource(requests.Session())
+
+    assert source.line_status(["a/b", "c?d"]) == []
+    assert source.stop_disruptions("../Road") == []
+    assert source.resolve(f"{HEATHROW}/x") is None

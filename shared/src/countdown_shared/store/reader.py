@@ -15,6 +15,7 @@ import functools
 import logging
 import os
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit, urlunsplit
 
 import redis
 
@@ -50,7 +51,7 @@ def store() -> redis.Redis | None:
     """
     client = _connect(decode_responses=True)
     if client is not None:
-        logger.info("Reading the panels' data from the store at %s", os.environ["REDIS_URL"])
+        logger.info("Reading the panels' data from the store at %s", _without_credentials(os.environ["REDIS_URL"]))
     return client
 
 
@@ -62,6 +63,13 @@ def binary_store() -> redis.Redis | None:
     UTF-8. A client of its own, and so a connection of its own, because redis-py decodes per client, not per call.
     """
     return _connect(decode_responses=False)
+
+
+def _without_credentials(url: str) -> str:
+    parts = urlsplit(url)
+    if "@" not in parts.netloc:
+        return url
+    return urlunsplit(parts._replace(netloc=parts.netloc.rpartition("@")[2]))
 
 
 def _connect(*, decode_responses: bool) -> redis.Redis | None:

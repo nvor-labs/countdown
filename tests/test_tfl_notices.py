@@ -344,7 +344,8 @@ def test_the_app_key_goes_with_every_request_to_tfl_and_stays_out_of_the_logs(ap
 
     tfl_calls = [call for call in api.calls if call.request.url.startswith(TFL_URL)]
     assert tfl_calls
-    assert all("app_key=secret" in call.request.url for call in tfl_calls)
+    assert all(call.request.headers["app_key"] == "secret" for call in tfl_calls)
+    assert not any("secret" in call.request.url for call in tfl_calls)
     assert "secret" not in caplog.text
 
 
@@ -611,7 +612,7 @@ def test_main_serves_the_four_with_the_app_key_and_the_store_from_the_environmen
         TflRoadProvider,
         TflNetworkStatusProvider,
     ]
-    assert all(p.tfl.params == {"app_key": "key"} for p in serving)
+    assert all(p.tfl.headers == {"app_key": "key"} for p in serving)
     assert len({id(p.tfl.session) for p in serving}) == 4  # a session per thread
     assert settings.redis_url == "redis://redis.example:6379/0"
     # The roads read where the postcodes are on the runners' own client.

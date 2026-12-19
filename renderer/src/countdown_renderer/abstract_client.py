@@ -1,6 +1,7 @@
 """The base class of the API clients, and the states a client goes through."""
 
 import asyncio
+import functools
 import logging
 import time
 from abc import ABC, abstractmethod
@@ -14,6 +15,8 @@ from countdown_shared.i18n import N_
 from countdown_shared.store.reader import NoStoredDataError
 
 if TYPE_CHECKING:
+    import requests
+
     from countdown_renderer.notices.notice import NoticeSource
     from countdown_renderer.panel import Panel
 
@@ -57,16 +60,21 @@ class AbstractClient[C = Any](ABC):
         # The screen whose keys in the store the client reads (the ones by device: energy, music, developer).
         self.device_id = device_id
         self.config: C = config
-        self.session = retrying_session()
         self.cache: dict[str, object] = {}
         self.status: ClientStatus = ClientStatus.UNINITIALISED
         self.last_updated: datetime | None = None
         # Whether the last poll drew "Not available" because the store had nothing for it (its key had expired).
         self.expired = False
 
+    @functools.cached_property
+    def session(self) -> requests.Session:
+        """The retrying session, made on first use: most clients only read the store."""
+        return retrying_session()
+
     def __del__(self) -> None:
-        """Close the session's connections."""
-        self.session.close()
+        """Close the session's connections, if it was made."""
+        if (session := self.__dict__.get("session")) is not None:
+            session.close()
 
     async def initialise(self) -> None:
         """Run initialise_now() in a worker thread."""
