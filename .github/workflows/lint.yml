@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the run for its previous commit. Other runs (pushes to main, manual runs) get a
+# group of their own, so they are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   # Every check runs even when one before it fails (`!cancelled()`), so a run reports all of them.
   lint:
