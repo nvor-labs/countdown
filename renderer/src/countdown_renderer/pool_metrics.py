@@ -19,7 +19,7 @@ screen, so each screen is the `device` attribute, and each render's outcome, whe
 - `countdown.stage` (gauge): 1, by `device` and `stage` (`pairing` or `running`).
 
 Two workers report side by side, each its own counters and histograms, so sum those across workers. Those also carry
-the worker as a `worker` attribute: the host's Fluent Bit drops the resource's attributes (`host.name` among them) on
+the worker as a `worker` attribute: Fluent Bit drops the resource's attributes (`host.name` among them) on
 the way to VictoriaMetrics, and without it the two workers' counters would land in one series there and read as a
 reset at every sample. `last_success` is each worker's latest for every screen still in the pool: take the highest
 across workers.
@@ -32,6 +32,7 @@ store (render.Result.NO_CONFIG): neither gave the screen a frame.
 """
 
 import logging
+import os
 import threading
 import time
 from typing import TYPE_CHECKING
@@ -52,8 +53,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# The host's Fluent Bit OpenTelemetry input (OTLP/HTTP), on the host's network.
-METRICS_URL = "http://127.0.0.1:4318/v1/metrics"
+# Where a Fluent Bit takes OTLP over HTTP, unless METRICS_URL is set (as compose does, to countdown-server's).
+DEFAULT_METRICS_URL = "http://127.0.0.1:4318/v1/metrics"
 # Once a minute.
 EXPORT_INTERVAL_MS = 60_000
 # Per export, retries included. With no collector listening an export retries until this is up, and an export in
@@ -77,6 +78,11 @@ DURATION_BUCKETS = (0.025, 0.05, 0.075, 0.1, 0.15, 0.25, 0.5, 1, 2.5, 5, 10, 20)
 LAG_BUCKETS = (0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 30, 60)
 
 
+def metrics_url() -> str:
+    """Return where the metrics go: METRICS_URL, the whole address with its path, or DEFAULT_METRICS_URL."""
+    return os.environ.get("METRICS_URL", "").strip() or DEFAULT_METRICS_URL
+
+
 def outcome_of(outcome: Outcome | None) -> str:
     """Return countdown.render.count's `outcome` for a render's Outcome; None (the render raised) is `failed`."""
     if outcome is None:
@@ -88,7 +94,7 @@ class PoolMetrics:
     """The render pool's metrics, for one worker process. Thread-safe: the SDK's export thread reads what renders set.
 
     `screens` and `queued` read the store (the pool's screens, and how many jobs wait); either may raise RedisError,
-    and its gauge is then left out of that export. `reader` is for tests; by default metrics go to METRICS_URL.
+    and its gauge is then left out of that export. `reader` is for tests; by default metrics go to metrics_url().
     """
 
     def __init__(
@@ -119,7 +125,7 @@ class PoolMetrics:
     def start(self) -> None:
         """Start exporting. Nothing is exported, and no thread runs, until this is called."""
         reader = self._reader or PeriodicExportingMetricReader(
-            OTLPMetricExporter(endpoint=METRICS_URL, timeout=EXPORT_TIMEOUT_MS // 1000),
+            OTLPMetricExporter(endpoint=metrics_url(), timeout=EXPORT_TIMEOUT_MS // 1000),
             export_interval_millis=EXPORT_INTERVAL_MS,
             export_timeout_millis=EXPORT_TIMEOUT_MS,
         )

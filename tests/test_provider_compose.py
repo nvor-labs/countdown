@@ -1,5 +1,7 @@
 """The providers' compose file and console scripts agree, and every deploy runs the broker-backed providers.
 
+Both compose files' containers are locked down, on countdown-server's network rather than the host's.
+
 renderer/deploy/docker-compose.providers.yml runs each Python provider from the one image by its `command`, a console
 script in providers/pyproject.toml: one missing there would crash-loop on the host. The five providers moved from
 countdown-server ask the broker's internal API, so they list internal.env, and are in no compose profile, so every
@@ -10,11 +12,13 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).parent.parent
 DEPLOY = ROOT / "renderer" / "deploy"
 COMPOSE = DEPLOY / "docker-compose.providers.yml"
+RENDERER_COMPOSE = DEPLOY / "docker-compose.renderer.yml"
 PYPROJECT = ROOT / "providers" / "pyproject.toml"
 IMAGE = "ghcr.io/nvor-labs/countdown-providers:"
 
@@ -83,10 +87,33 @@ def test_the_broker_providers_get_time_to_finish_a_cycle_when_stopped() -> None:
         assert services()[name].get("stop_grace_period") == "60s", name
 
 
-def test_the_bikes_provider_runs_locked_down() -> None:
-    """The Go provider writes no files and needs no privileges, so its container grants none."""
-    bikes = services()["bikes"]
-    assert bikes["read_only"] is True
-    assert bikes["cap_drop"] == ["ALL"]
-    assert bikes["security_opt"] == ["no-new-privileges:true"]
-    assert bikes["mem_limit"] == "256m"
+@pytest.mark.parametrize("compose", [COMPOSE, RENDERER_COMPOSE], ids=["providers", "renderer"])
+def test_every_container_runs_locked_down(compose: Path) -> None:
+    """None writes files or needs privileges, so none is granted any, and each has a limit on its memory."""
+    for name, service in yaml.safe_load(compose.read_text(encoding="utf-8"))["services"].items():
+        assert service["read_only"] is True, name
+        assert service["cap_drop"] == ["ALL"], name
+        assert service["security_opt"] == ["no-new-privileges:true"], name
+        assert service["mem_limit"], name
+
+
+@pytest.mark.parametrize("compose", [COMPOSE, RENDERER_COMPOSE], ids=["providers", "renderer"])
+def test_every_container_reaches_countdown_server_by_name_on_its_network(compose: Path) -> None:
+    """Not on the host's network: Redis (and the broker, for its providers) by name on countdown-server's."""
+    found = yaml.safe_load(compose.read_text(encoding="utf-8"))
+    assert found["networks"] == {"countdown_internal": {"external": True}}
+    for name, service in found["services"].items():
+        assert "network_mode" not in service, name
+        assert "ports" not in service, name
+        assert service["networks"] == ["countdown_internal"], name
+        assert service["environment"]["REDIS_URL"] == "redis://redis:6379/0", name
+        asks_the_broker = name in BROKER_PROVIDERS and compose == COMPOSE
+        expected = "http://countdown-server:5001" if asks_the_broker else None
+        assert service["environment"].get("BROKER_INTERNAL_URL") == expected, name
+
+
+def test_the_workers_send_their_metrics_to_countdown_servers_fluent_bit() -> None:
+    """By name too, with the path the exporter needs."""
+    found = yaml.safe_load(RENDERER_COMPOSE.read_text(encoding="utf-8"))["services"]
+    for name in ("worker-1", "worker-2"):
+        assert found[name]["environment"]["METRICS_URL"] == "http://fluent-bit-otlp:4318/v1/metrics"

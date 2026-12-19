@@ -144,7 +144,7 @@ sets the level (default INFO). Nothing logged says where a screen is: no postcod
 one in it.
 
 The host's Fluent Bit ships the containers' logs to VictoriaLogs, naming each stream after the container's logging tag
-(`render-worker-1`, `provider-tfl`...). Workers send OTLP metrics to `http://127.0.0.1:4318/v1/metrics`, listed in
+(`render-worker-1`, `provider-tfl`...). Workers send OTLP metrics to `METRICS_URL` (countdown-server's `fluent-bit-otlp`; by default `http://127.0.0.1:4318/v1/metrics`), listed in
 [How rendering works](docs/stateless-renderers.md#metrics-and-logs); the dashboards are in countdown-server.
 
 ## Releasing and promoting
