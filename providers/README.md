@@ -169,8 +169,7 @@ A provider that needs what only the broker has (a device's Spotify token, a hous
 track) asks countdown-server's internal API, `/internal/providers/*`, with `countdown_providers/broker.py`'s
 `InternalClient`: the same client, methods and error as countdown-server's `broker/providers/internal_client.py`, so a
 provider moved here keeps its calls. Make it with `Settings.from_env().broker()`, from `BROKER_INTERNAL_URL` (the
-broker publishes `/internal/*` alone on the host's loopback, `127.0.0.1:5001`, which the providers reach over host
-networking) and `INTERNAL_API_TOKEN` (`Authorization: Bearer`).
+broker serves `/internal/*` alone on its port 5001, which compose names as `http://countdown-server:5001`) and `INTERNAL_API_TOKEN` (`Authorization: Bearer`).
 
 - `get_json(path)` and `post_json(path, body)` return the answer's JSON object; `delete(path)` returns nothing. `path`
   is absolute (`/internal/providers/...`).
@@ -237,10 +236,10 @@ docker build -f providers/bikes/Dockerfile -t countdown-provider-bikes:dev .   #
 ## In production
 
 The providers are services in [`../renderer/deploy/docker-compose.providers.yml`](../renderer/deploy/docker-compose.providers.yml), so every
-deploy starts and upgrades them, and `--wait` fails the deploy if one won't stay up. They need Redis on the host
-(`127.0.0.1:6379`, over host networking), `REDIS_PASSWORD` and `TFL_APP_KEY` from the repo's secrets, and the broker
+deploy starts and upgrades them, and `--wait` fails the deploy if one won't stay up. They need
+countdown-server's Redis (`redis:6379` on the Docker network `countdown_internal`), `REDIS_PASSWORD` and `TFL_APP_KEY` from the repo's secrets, and the broker
 writing subscriptions (including `v1:sub:postcode`). Those that ask the broker's internal API need it on
-`127.0.0.1:5001` too, and `INTERNAL_API_TOKEN` (`internal.env`). A provider fetches as it starts, so its keys appear within
+`countdown-server:5001` too, and `INTERNAL_API_TOKEN` (`internal.env`). A provider fetches as it starts, so its keys appear within
 seconds. To check, on the host:
 
 ```sh

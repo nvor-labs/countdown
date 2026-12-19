@@ -2,22 +2,42 @@
 # providers-<service>-1. Each logs under its `provider-<service>` tag, which names its stream in VictoriaLogs.
 name: providers
 
+# Where every provider finds the store: countdown-server's Redis, by its name on countdown_internal.
+x-store: &store
+  REDIS_URL: redis://redis:6379/0
+
+# And where those that ask the broker find its internal API: the broker's internal port, on the same network.
+x-broker: &broker
+  <<: *store
+  BROKER_INTERNAL_URL: http://countdown-server:5001
+
+# Every provider writes to Redis alone, so it gets a read-only filesystem (but for a /tmp in memory) and no privileges.
+# The limit is well above what any has used (about 90 MB at most, the MTA's).
+x-provider: &provider
+  pull_policy: always
+  restart: unless-stopped
+  networks: [countdown_internal]
+  # The logs' `device`, which would otherwise be a container ID, new with every deploy.
+  hostname: countdown-providers
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  mem_limit: 256m
+
 services:
   # The providers (see ../../providers/README.md): one per API, all but bikes from the one image, each picking its
-  # provider by `command`. They fetch what the broker's subscriptions in Redis ask for and write it back there, on the
-  # host's Redis (host networking). Every deploy starts and upgrades them; REDIS_PASSWORD (redis.env, and TFL_APP_KEY in
+  # provider by `command`. They fetch what the broker's subscriptions in Redis ask for and write it back there, on
+  # countdown-server's Redis. Every deploy starts and upgrades them; REDIS_PASSWORD (redis.env, and TFL_APP_KEY in
   # tfl.env for the TfL providers, OPENAI_API_KEY in openai.env for the backgrounds) is in the secrets files the deploy
   # fetched from OpenBao (secrets-map.json), and a missing one fails the deploy rather than start them unauthenticated.
   # A provider that asks the broker's internal API (countdown_providers/broker.py) lists internal.env too
-  # (INTERNAL_API_TOKEN), and reaches the broker on the host's loopback, 127.0.0.1:5001 (BROKER_INTERNAL_URL's
-  # default). The deploy fetches internal.env whether or not a service lists it.
+  # (INTERNAL_API_TOKEN). The deploy fetches internal.env whether or not a service lists it.
   tfl:
+    <<: *provider
     image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-tfl
-    pull_policy: always
-    restart: unless-stopped
-    # Redis listens on the host's 127.0.0.1:6379 (deployed by countdown-server), as Fluent Bit does for the render pool.
-    network_mode: host
+    environment: *store
     env_file:
       - ${SECRETS_DIR:?set by deploy.sh}/redis.env
       - ${SECRETS_DIR:?set by deploy.sh}/tfl.env
@@ -31,12 +51,11 @@ services:
   # TfL's disruptions for the notice boards: the lines and stations at the stops, the roads near the postcodes. A
   # line status's reason is stored with a short form a model made of it, for a touchscreen's row.
   tfl-notices:
+    <<: *provider
     image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-tfl-notices
-    pull_policy: always
-    restart: unless-stopped
-    network_mode: host
     environment:
+      <<: *store
       # The model that shortens a line status's reason to a touchscreen's row (OPENAI_API_KEY, in openai.env).
       OPENAI_TEXT_MODEL: gpt-6-luna
     env_file:
@@ -51,11 +70,10 @@ services:
         max-file: "3"
 
   weather:
+    <<: *provider
     image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-weather
-    pull_policy: always
-    restart: unless-stopped
-    network_mode: host
+    environment: *store
     env_file:
       - ${SECRETS_DIR:?set by deploy.sh}/redis.env
     logging:
@@ -66,11 +84,10 @@ services:
         max-file: "3"
 
   entur:
+    <<: *provider
     image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-entur
-    pull_policy: always
-    restart: unless-stopped
-    network_mode: host
+    environment: *store
     env_file:
       - ${SECRETS_DIR:?set by deploy.sh}/redis.env
     logging:
@@ -82,11 +99,10 @@ services:
 
   # The Met Office's weather warnings for the notice boards' UK postcodes (v1:sub:postcode), by place.
   met-office:
+    <<: *provider
     image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-met-office
-    pull_policy: always
-    restart: unless-stopped
-    network_mode: host
+    environment: *store
     env_file:
       - ${SECRETS_DIR:?set by deploy.sh}/redis.env
     logging:
@@ -98,11 +114,10 @@ services:
 
   # gov.uk's bank holidays for every board in the UK: one file, with no subscription, every 6 hours.
   bank-holidays:
+    <<: *provider
     image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-bank-holidays
-    pull_policy: always
-    restart: unless-stopped
-    network_mode: host
+    environment: *store
     env_file:
       - ${SECRETS_DIR:?set by deploy.sh}/redis.env
     logging:
@@ -114,11 +129,10 @@ services:
 
   # The disruptions at the Entur stops, for the notice board: the same subscriptions as `entur`, every 5 minutes.
   entur-situations:
+    <<: *provider
     image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-entur-situations
-    pull_policy: always
-    restart: unless-stopped
-    network_mode: host
+    environment: *store
     env_file:
       - ${SECRETS_DIR:?set by deploy.sh}/redis.env
     logging:
@@ -131,11 +145,10 @@ services:
   # The Environment Agency's flood warnings near the notice boards' UK postcodes (v1:sub:postcode, which countdown-server
   # writes). The render pool reads them from the store, so a board shows no floods without this.
   floods:
+    <<: *provider
     image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-floods
-    pull_policy: always
-    restart: unless-stopped
-    network_mode: host
+    environment: *store
     env_file:
       - ${SECRETS_DIR:?set by deploy.sh}/redis.env
     logging:
@@ -147,11 +160,10 @@ services:
 
   # MET Norway's weather warnings for the notice boards in Norway, fetched once for the whole country.
   metalerts:
+    <<: *provider
     image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-metalerts
-    pull_policy: always
-    restart: unless-stopped
-    network_mode: host
+    environment: *store
     env_file:
       - ${SECRETS_DIR:?set by deploy.sh}/redis.env
     logging:
@@ -164,11 +176,10 @@ services:
   # New York's subway: the MTA stations' departures (v1:sub:mta) and the subway's service alerts, from the MTA's
   # keyless GTFS-realtime feeds.
   mta:
+    <<: *provider
     image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-mta
-    pull_policy: always
-    restart: unless-stopped
-    network_mode: host
+    environment: *store
     env_file:
       - ${SECRETS_DIR:?set by deploy.sh}/redis.env
     logging:
@@ -182,11 +193,10 @@ services:
   # feeds. Needs SWIFTLY_API_KEY; without it, it logs a warning and writes nothing. The key isn't in OpenBao yet, so
   # there's no swiftly.env here: a follow-up adds it to secrets-map.json and this service's env_file.
   lametro:
+    <<: *provider
     image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-lametro
-    pull_policy: always
-    restart: unless-stopped
-    network_mode: host
+    environment: *store
     env_file:
       - ${SECRETS_DIR:?set by deploy.sh}/redis.env
     logging:
@@ -198,11 +208,10 @@ services:
 
   # The US National Weather Service's alerts at the notice boards' US ZIP codes (v1:sub:postcode), by place. Keyless.
   nws:
+    <<: *provider
     image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-nws
-    pull_policy: always
-    restart: unless-stopped
-    network_mode: host
+    environment: *store
     env_file:
       - ${SECRETS_DIR:?set by deploy.sh}/redis.env
     logging:
@@ -214,11 +223,10 @@ services:
 
   # Each Norwegian household's bin collection days (v1:sub:address), from Binable, asked twice a day.
   bins:
+    <<: *provider
     image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-bins
-    pull_policy: always
-    restart: unless-stopped
-    network_mode: host
+    environment: *store
     env_file:
       - ${SECRETS_DIR:?set by deploy.sh}/redis.env
       - ${SECRETS_DIR:?set by deploy.sh}/binable.env
@@ -233,11 +241,10 @@ services:
   # for every screen and kept for days. The render pool, and the Met Office, floods and TfL roads providers, place a
   # postcode only from the store, so a board with a postcode shows no local notices without this.
   locations:
+    <<: *provider
     image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-locations
-    pull_policy: always
-    restart: unless-stopped
-    network_mode: host
+    environment: *store
     env_file:
       - ${SECRETS_DIR:?set by deploy.sh}/redis.env
     logging:
@@ -250,15 +257,9 @@ services:
   # Bike-share availability near the subscribed positions (v1:sub:bikes), from public GBFS feeds and TfL. Go, in its own
   # image, whose entrypoint is the provider.
   bikes:
+    <<: *provider
     image: ghcr.io/nvor-labs/countdown-provider-bikes:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
-    pull_policy: always
-    restart: unless-stopped
-    network_mode: host
-    # A static binary that writes no files: nothing to grant it.
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-    mem_limit: 256m
+    environment: *store
     env_file:
       - ${SECRETS_DIR:?set by deploy.sh}/redis.env
       - ${SECRETS_DIR:?set by deploy.sh}/tfl.env
@@ -273,13 +274,12 @@ services:
   # part of each place's day, from OpenAI's image model (OPENAI_API_KEY, in openai.env). A picture takes about a
   # minute, so it gets longer than the default 10 s to finish the one it's making when it's stopped.
   background:
+    <<: *provider
     image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-background
-    pull_policy: always
-    restart: unless-stopped
-    network_mode: host
     stop_grace_period: 90s
     environment:
+      <<: *store
       # The model that makes the pictures, and how carefully (low, medium or high).
       OPENAI_IMAGE_MODEL: gpt-image-2.6-sunburst
       OPENAI_IMAGE_QUALITY: medium
@@ -301,12 +301,11 @@ services:
 
   # Each Glow device's energy readings (v1:sub:glow), from Glowmarkt, with the accounts the broker gives it.
   glow:
+    <<: *provider
     image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-glow
-    pull_policy: always
-    restart: unless-stopped
-    network_mode: host
     stop_grace_period: 60s
+    environment: *broker
     env_file:
       - ${SECRETS_DIR:?set by deploy.sh}/redis.env
       - ${SECRETS_DIR:?set by deploy.sh}/internal.env
@@ -319,12 +318,11 @@ services:
 
   # Each touchscreen's podcasts (v1:sub:nrk), from its owner's NRK account, with the token the broker renews.
   nrk:
+    <<: *provider
     image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-nrk
-    pull_policy: always
-    restart: unless-stopped
-    network_mode: host
     stop_grace_period: 60s
+    environment: *broker
     env_file:
       - ${SECRETS_DIR:?set by deploy.sh}/redis.env
       - ${SECRETS_DIR:?set by deploy.sh}/internal.env
@@ -337,12 +335,11 @@ services:
 
   # Each screen's developer panel (v1:sub:developer), from its owner's GitHub, with the token the broker gives it.
   developer:
+    <<: *provider
     image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-developer
-    pull_policy: always
-    restart: unless-stopped
-    network_mode: host
     stop_grace_period: 60s
+    environment: *broker
     env_file:
       - ${SECRETS_DIR:?set by deploy.sh}/redis.env
       - ${SECRETS_DIR:?set by deploy.sh}/internal.env
@@ -355,12 +352,11 @@ services:
 
   # Each screen's parcels (v1:sub:parcel), from its owner's Parcel account, with the API key the broker gives it.
   parcel:
+    <<: *provider
     image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-parcel
-    pull_policy: always
-    restart: unless-stopped
-    network_mode: host
     stop_grace_period: 60s
+    environment: *broker
     env_file:
       - ${SECRETS_DIR:?set by deploy.sh}/redis.env
       - ${SECRETS_DIR:?set by deploy.sh}/internal.env
@@ -373,12 +369,11 @@ services:
 
   # What each screen's Spotify is playing (v1:sub:spotify), with the tokens the broker gives it.
   music:
+    <<: *provider
     image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
     command: countdown-provider-music
-    pull_policy: always
-    restart: unless-stopped
-    network_mode: host
     stop_grace_period: 60s
+    environment: *broker
     env_file:
       - ${SECRETS_DIR:?set by deploy.sh}/redis.env
       - ${SECRETS_DIR:?set by deploy.sh}/internal.env
@@ -388,3 +383,8 @@ services:
         tag: provider-music
         max-size: 10m
         max-file: "3"
+
+networks:
+  # Made by countdown-server's project, which has to be deployed first. It has a way out, for the APIs.
+  countdown_internal:
+    external: true

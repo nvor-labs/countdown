@@ -6,7 +6,16 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 
 from countdown_renderer.abstract_client import ClientStatus
 from countdown_renderer.api_registry import API_NAMES
-from countdown_renderer.pool_metrics import FAILED, SUPERSEDED, UNCHANGED, WRITTEN, PoolMetrics, outcome_of
+from countdown_renderer.pool_metrics import (
+    DEFAULT_METRICS_URL,
+    FAILED,
+    SUPERSEDED,
+    UNCHANGED,
+    WRITTEN,
+    PoolMetrics,
+    metrics_url,
+    outcome_of,
+)
 from countdown_renderer.render import Outcome, Result, Stage
 
 DEVICE, SLUG = "a1b2c3d4e5f6", "nvorkinn-test"
@@ -206,3 +215,18 @@ def test_nothing_is_recorded_before_start(store, clock):
     pool.waited(SLUG, 1)
     pool.rendered(DEVICE, SLUG, drawn(), 0.05)  # no SDK yet: only the state, nothing raises
     pool.shutdown()
+
+
+@pytest.mark.parametrize(
+    ("setting", "expected"),
+    [
+        (None, DEFAULT_METRICS_URL),
+        ("", DEFAULT_METRICS_URL),
+        ("http://fluent-bit-otlp:4318/v1/metrics", "http://fluent-bit-otlp:4318/v1/metrics"),
+    ],
+)
+def test_the_metrics_go_where_the_setting_says_or_to_a_fluent_bit_on_this_machine(monkeypatch, setting, expected):
+    monkeypatch.delenv("METRICS_URL", raising=False)
+    if setting is not None:
+        monkeypatch.setenv("METRICS_URL", setting)
+    assert metrics_url() == expected

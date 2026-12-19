@@ -3,8 +3,10 @@
 Two compose projects: `docker-compose.renderer.yml` (project
 `renderer`) runs the render pool (`worker-1`, `worker-2`, `ticker`) and `docker-compose.providers.yml` (project
 `providers`) one service per provider. Containers are named `<project>-<service>-1`, for example `renderer-ticker-1` and
-`providers-tfl-1`. Both run on the same host as countdown-server and its Redis, with host networking, so Redis is at `127.0.0.1:6379` and
-metrics go to the host's Fluent Bit at `127.0.0.1:4318` (without one the workers log a warning each minute). How
+`providers-tfl-1`. Both run on the same host as countdown-server and join the Docker network it makes,
+`countdown_internal`, where its Redis is `redis:6379`, the broker's internal port `countdown-server:5001` and the Fluent
+Bit for the workers' metrics `fluent-bit-otlp:4318` (without one they log a warning each minute). Every container has a
+read-only filesystem, no privileges and a memory limit. How
 rendering works: [How rendering works](../../docs/stateless-renderers.md).
 
 ## The images
@@ -71,8 +73,8 @@ Set up once in the repo's settings (see also the [README](../../../README.md#one
 - Optionally in each, variables `COUNTDOWN_APP_HOST` and `COUNTDOWN_SITE_NAME`: the pairing screen's website and the
   host its QR code opens (`https://<COUNTDOWN_APP_HOST>/pair?code=...`). Unset, they are `app.countdown.run` and
   `countdown.run`. Only the render workers read them.
-- Deploy countdown-server to an environment first: Redis is deployed there, and this stack connects to it on
-  `127.0.0.1:6379`.
+- Deploy countdown-server to an environment first: it makes the network `countdown_internal` and runs Redis on it.
+  Without the network, a deploy here stops before it changes a container.
 
 ## Providers
 
@@ -86,16 +88,17 @@ writes and how to check.
 ## The broker's internal API
 
 Some providers ask the broker (countdown-server) for what only it has: a device's Spotify token, a household's Glow
-accounts, the parcels to track. countdown-server publishes its internal API (`/internal/*` only, nothing else) on the
-host's loopback, `127.0.0.1:5001`, and the providers run with host networking, so they reach it there
-(`BROKER_INTERNAL_URL`, which defaults to that). It lets in only a request with the token both share,
+accounts, the parcels to track. The broker serves its internal API (`/internal/*` only, nothing else) on its port 5001,
+and the providers reach it by name on `countdown_internal` (`BROKER_INTERNAL_URL`, `http://countdown-server:5001`). It
+lets in only a request with the token both share,
 `INTERNAL_API_TOKEN`, in `internal.env`: a provider that calls the broker lists that file as an `env_file`, and the
 others don't. Without the token, a provider's calls fail and its keys aren't written; nothing else breaks. The client
 is `countdown_providers/broker.py` (see [the providers](../../providers/README.md#the-brokers-internal-api)). To check
 on the host that the broker answers (401 without the token, 503 if its own token isn't set):
 
 ```sh
-curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:5001/internal/providers/glow/targets
+docker run --rm --network countdown_internal curlimages/curl -s -o /dev/null -w '%{http_code}\n' \
+  http://countdown-server:5001/internal/providers/glow/targets
 ```
 
 ## The broker's providers
@@ -108,7 +111,7 @@ turned on. Like the other providers they're in no compose profile, so every depl
 `tests/test_provider_compose.py` checks that, and the image's smoke test (`tests.yml`) runs their console scripts in
 every PR.
 
-They need countdown-server v3.139.0 or later on the same host: it serves the internal API on `127.0.0.1:5001`.
+They need a countdown-server on the same host that makes `countdown_internal`.
 
 Each gets `stop_grace_period: 60s`: SIGTERM lets the batch in progress finish, and each runs its whole shard as one
 batch, making several requests per device that may each take up to 10 s.

@@ -1,11 +1,10 @@
 """The providers' client for the broker's internal API (countdown-server's /internal/providers/*).
 
-The providers that need what only the broker has (a device's Spotify token, a household's Glow accounts, the parcels
-to track) ask it over HTTP with the token both share, INTERNAL_API_TOKEN (internal.env, from OpenBao). The broker
-serves only /internal/* on the host's loopback, 127.0.0.1:5001, and the providers run with host networking, so that's
-BROKER_INTERNAL_URL's default (config.Settings). The same client as countdown-server's
-broker/providers/internal_client.py, so a provider moved here from there keeps its calls: InternalClient and
-InternalApiError, with the same methods.
+The providers that need what only the broker has (a device's Spotify token, a household's Glow accounts, the parcels to
+track) ask it over HTTP with the token both share, INTERNAL_API_TOKEN (internal.env, from OpenBao). The broker serves
+only /internal/* on its port 5001, where compose points BROKER_INTERNAL_URL (config.Settings). The same client as
+countdown-server's broker/providers/internal_client.py, so a provider moved here from there keeps its calls:
+InternalClient and InternalApiError, with the same methods.
 
 It's synchronous (requests), like every provider's HTTP calls: call it from the provider's worker thread
 (asyncio.to_thread), never on the event loop, and give each provider its own client, as a requests.Session isn't shared
@@ -32,8 +31,7 @@ import requests
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-# The broker's internal API on the host's loopback (published by countdown-server's compose file), which the
-# providers reach over host networking.
+# The internal API of a broker on this machine, for development: compose sets BROKER_INTERNAL_URL.
 DEFAULT_URL = "http://127.0.0.1:5001"
 # (connect, read), in seconds.
 TIMEOUT_S = (3, 10)

@@ -14,7 +14,7 @@ from countdown_providers.sharding import Shard
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-# Redis runs on the providers' host (deployed by countdown-server), so host networking reaches it here.
+# A Redis on this machine, for development: compose sets REDIS_URL.
 DEFAULT_REDIS_URL = "redis://127.0.0.1:6379/0"
 # Seconds for the runner's client (Settings.redis) to connect, and between checks that an idle connection still works.
 # It has no read timeout: its subscription waits on the socket for as long as no message comes.

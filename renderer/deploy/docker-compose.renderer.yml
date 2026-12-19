@@ -2,24 +2,34 @@
 # renderer-<service>-1; the logging tags (render-worker-1...) name their streams in VictoriaLogs.
 name: renderer
 
+# The pool writes to Redis alone, so its containers get a read-only filesystem (but for a /tmp in memory) and no
+# privileges.
+x-renderer: &renderer
+  image: ghcr.io/nvor-labs/countdown-renderer:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+  pull_policy: always
+  # Also when a render passes its deadline, which ends the worker.
+  restart: unless-stopped
+  networks: [countdown_internal]
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
 services:
-  # The render pool (docs/stateless-renderers.md): workers that take
-  # render jobs off the queue in the host's Redis and draw the screens in v1:render:screens (which countdown-server writes,
-  # for every paired device), and a ticker that queues each of those screens every minute. Both from the
-  # countdown-renderer image, each with its own entrypoint. Host networking for Redis and the host's Fluent Bit (metrics).
+  # The render pool (docs/stateless-renderers.md): workers that take render jobs off the queue in countdown-server's Redis
+  # and draw the screens in v1:render:screens (which countdown-server writes, for every paired device), and a ticker that
+  # queues each of those screens every minute. Both from the countdown-renderer image, each with its own entrypoint. Redis
+  # and Fluent Bit (metrics) are countdown-server's, reached by name on countdown_internal.
   worker-1: &render-worker
-    image: ghcr.io/nvor-labs/countdown-renderer:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+    <<: *renderer
     entrypoint: ["countdown-render-worker"]
-    pull_policy: always
-    # Also when a render passes its deadline, which ends the worker.
-    restart: unless-stopped
-    network_mode: host
     mem_limit: 512m
     # REDIS_PASSWORD, from the secrets the deploy fetched from OpenBao (secrets-map.json).
     env_file:
       - ${SECRETS_DIR:?set by deploy.sh}/redis.env
     environment: &render-pool-environment
-      REDIS_URL: redis://127.0.0.1:6379/0
+      REDIS_URL: redis://redis:6379/0
+      METRICS_URL: http://fluent-bit-otlp:4318/v1/metrics
       # Names the worker in its logs and as its metrics' host.name; each screen is their `device` attribute.
       WORKER_NAME: render-worker-1
       # What the pairing screen sends people to (its QR code and its "Go to ..."): the environment's own site. Only the
@@ -47,18 +57,21 @@ services:
         max-file: "3"
 
   ticker:
-    image: ghcr.io/nvor-labs/countdown-renderer:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}
+    <<: *renderer
     entrypoint: ["countdown-render-ticker"]
-    pull_policy: always
-    restart: unless-stopped
-    network_mode: host
+    mem_limit: 256m
     env_file:
       - ${SECRETS_DIR:?set by deploy.sh}/redis.env
     environment:
-      REDIS_URL: redis://127.0.0.1:6379/0
+      REDIS_URL: redis://redis:6379/0
     logging:
       driver: json-file
       options:
         tag: render-ticker
         max-size: 10m
         max-file: "3"
+
+networks:
+  # Made by countdown-server's project, which has to be deployed first.
+  countdown_internal:
+    external: true
