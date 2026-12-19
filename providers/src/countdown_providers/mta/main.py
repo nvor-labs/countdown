@@ -58,8 +58,9 @@ logger = logging.getLogger(__name__)
 # http://web.mta.info/developers/data/nyct/subway/google_transit.zip, which redirects here.
 STATIC_GTFS_URL = "https://rrgtfsfeeds.s3.amazonaws.com/gtfs_subway.zip"
 # The MTA's subway station list (the old web.mta.info Stations.csv, now on data.ny.gov): each GTFS stop's direction
-# labels ("North Direction Label", "South Direction Label") and daytime routes.
-STATIONS_URL = "https://data.ny.gov/api/views/39hk-dx4f/rows.csv?accessType=DOWNLOAD"
+# labels (north_direction_label, south_direction_label) and daytime routes. It returns 1000 rows unless given a $limit;
+# the list has about 500.
+STATIONS_URL = "https://data.ny.gov/resource/39hk-dx4f.csv?$limit=5000"
 FEEDS_URL = "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/nyct%2Fgtfs"
 ALERTS_URL = "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/camsys%2Fsubway-alerts.json"
 # Each realtime feed, by the suffix of its URL (after FEEDS_URL), and the lines it predicts, as the station list's
@@ -139,15 +140,15 @@ def read_static(gtfs_zip: bytes, stations_csv: str | None, loaded_at: datetime) 
     names = {row["stop_id"]: row["stop_name"] for row in stops if row.get("stop_id") and row.get("stop_name")}
     stations: dict[str, Station] = {}
     for row in _rows(stations_csv or ""):
-        stop_id = (row.get("GTFS Stop ID") or "").strip()
+        stop_id = (row.get("gtfs_stop_id") or "").strip()
         if not stop_id:
             continue
         directions = {
             suffix: label
-            for suffix, column in (("N", "North Direction Label"), ("S", "South Direction Label"))
+            for suffix, column in (("N", "north_direction_label"), ("S", "south_direction_label"))
             if (label := (row.get(column) or "").strip())
         }
-        stations[stop_id] = Station(directions, frozenset((row.get("Daytime Routes") or "").split()))
+        stations[stop_id] = Station(directions, frozenset((row.get("daytime_routes") or "").split()))
     return StaticData(names, stations, loaded_at)
 
 

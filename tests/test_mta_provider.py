@@ -56,22 +56,22 @@ STOPS = [
 ]
 STATIONS = [
     {
-        "GTFS Stop ID": "127",
-        "Daytime Routes": "1 2 3",
-        "North Direction Label": "Uptown & The Bronx",
-        "South Direction Label": "Downtown & Brooklyn",
+        "gtfs_stop_id": "127",
+        "daytime_routes": "1 2 3",
+        "north_direction_label": "Uptown & The Bronx",
+        "south_direction_label": "Downtown & Brooklyn",
     },
     {
-        "GTFS Stop ID": "A27",
-        "Daytime Routes": "A C E",
-        "North Direction Label": "Uptown - Queens",
-        "South Direction Label": "Downtown & Brooklyn",
+        "gtfs_stop_id": "A27",
+        "daytime_routes": "A C E",
+        "north_direction_label": "Uptown - Queens",
+        "south_direction_label": "Downtown & Brooklyn",
     },
     {
-        "GTFS Stop ID": "420",
-        "Daytime Routes": "4 5",
-        "North Direction Label": "Uptown & The Bronx",
-        "South Direction Label": "",
+        "gtfs_stop_id": "420",
+        "daytime_routes": "4 5",
+        "north_direction_label": "Uptown & The Bronx",
+        "south_direction_label": "",
     },
 ]
 
@@ -93,7 +93,7 @@ def static_zip() -> bytes:
 
 def stations_csv() -> str:
     text = io.StringIO()
-    columns = ["GTFS Stop ID", "Stop Name", "Daytime Routes", "North Direction Label", "South Direction Label"]
+    columns = ["gtfs_stop_id", "stop_name", "daytime_routes", "north_direction_label", "south_direction_label"]
     writer = csv.DictWriter(text, columns, extrasaction="ignore")
     writer.writeheader()
     writer.writerows(STATIONS)
