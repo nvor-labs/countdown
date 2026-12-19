@@ -9,6 +9,7 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
+from pydantic import ValidationError
 from redis.exceptions import RedisError
 
 from countdown_renderer import rotation
@@ -104,6 +105,8 @@ class SpotifyClient(AbstractClient[MusicSettings]):
         self.store = reader.require_store()
         # The covers are image files, which the store's own client can't hand back (it decodes values as text).
         self.art_store = reader.binary_store()
+        # What each key held, read once a render: by is_idle first, then by the poll, which drops them as it ends.
+        self._read: dict[str, StoredPlayer | StoredTop | None] = {}
 
     def _initialise(self) -> None:
         pass
@@ -119,28 +122,34 @@ class SpotifyClient(AbstractClient[MusicSettings]):
         Otherwise the area is folded away (is_idle), but for a visit now and then (TOP_WHEN_IDLE_EVERY_S): this
         visit's page, or the one after if it has nothing to show.
         """
-        if self._is_playing():
-            visit = self._top_visit(rotation.now())
-            if visit and (panel := self.update_top(visit)):
-                return panel
-            if panel := self.update_player():
-                return panel
-        return self._idle_visit() or self.message_panel(N_("Nothing playing on:"))
+        try:
+            if self._is_playing():
+                visit = self._top_visit(rotation.now())
+                if visit and (panel := self.update_top(visit)):
+                    return panel
+                if panel := self.update_player():
+                    return panel
+            return self._idle_visit() or self.message_panel(N_("Nothing playing on:"))
+        finally:
+            self._read.clear()
 
     def is_idle(self) -> bool:
         """Whether the area is folded away now: nothing is playing, and no page is visiting with something to show.
 
         So the layout gives its room to the notices and the stops (ApiRegistry.available). With nothing in the store
-        (the provider is down) it's folded too, rather than saying so.
+        (the provider is down) it's folded too, rather than saying so. With a key it can't read, it isn't: the area
+        stays, for its poll to fail and say it could not connect, and the rest of the screen is drawn as ever.
         """
-        if self._is_playing():
-            return False
-        if rotation.now().timestamp() % TOP_WHEN_IDLE_EVERY_S >= TOP_WHEN_IDLE_S:
-            return True
         try:
+            if self._is_playing():
+                return False
+            if rotation.now().timestamp() % TOP_WHEN_IDLE_EVERY_S >= TOP_WHEN_IDLE_S:
+                return True
             return self._idle_visit() is None
         except NoStoredMusicError:
             return True
+        except ValidationError:
+            return False
 
     def _idle_visit(self) -> Panel | None:
         """Return the top page visiting while nothing plays, else the one after if it has nothing; None if neither has.
@@ -234,9 +243,13 @@ class SpotifyClient(AbstractClient[MusicSettings]):
     def _read_store[S: (StoredPlayer, StoredTop)](self, model: type[S], key: Callable[[str], str]) -> S:
         """Read this device's `key` as `model`.
 
-        Raises NoStoredMusicError if the key isn't there, and RedisError if Redis can't be asked.
+        Raises NoStoredMusicError if the key isn't there, RedisError if Redis can't be asked, and ValidationError if
+        what's there isn't a `model`.
         """
-        stored = reader.read(self.store, key(self.device_id), model)
+        name = key(self.device_id)
+        if name not in self._read:
+            self._read[name] = reader.read(self.store, name, model)
+        stored = cast("S | None", self._read[name])
         if stored is None:
             msg = f"No music in the store under {key(self.device_id)}"
             raise NoStoredMusicError(msg)

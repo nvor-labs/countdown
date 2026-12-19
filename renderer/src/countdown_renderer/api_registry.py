@@ -16,6 +16,7 @@ from countdown_renderer.notices.notice_board_client import NoticeBoardClient, No
 from countdown_renderer.spotify.spotify_client import MusicSettings, SpotifyClient
 from countdown_renderer.style import panel_style
 from countdown_renderer.weather.weather_client import WeatherClient, WeatherSettings
+from countdown_shared.core.log_format import error_reason, without_text
 from countdown_shared.i18n import N_
 from countdown_shared.store.bins import address_member
 
@@ -138,7 +139,7 @@ class ApiRegistry:
             try:
                 self.clients[name] = member.client_class(device_id, section)
             except Exception as e:
-                logger.exception("Error building %s client", name)
+                logger.error("Error building %s client: %s", name, error_reason(e), exc_info=without_text(e))  # noqa: TRY400 -- the traceback is there, without the text
                 self.clients[name] = FailedClient(device_id, section, e)
         self._share_notice_sources()
 
@@ -166,9 +167,9 @@ class ApiRegistry:
                 polled[name] = client.poll()
             except RedisError:
                 raise
-            except Exception:
+            except Exception as e:
                 if not isinstance(client, FailedClient):  # whose constructor's error was logged as it was built
-                    logger.exception("Error updating %s", name)
+                    logger.error("Error updating %s: %s", name, error_reason(e), exc_info=without_text(e))  # noqa: TRY400 -- the traceback is there, without the text
         return polled
 
     def panels(self, polled: Mapping[str, Panel | None]) -> dict[str, Panel]:

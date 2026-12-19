@@ -204,9 +204,10 @@ def test_playing_now_is_a_recent_position_of_this_track_that_was_playing():
     assert not position(is_playing=False).is_playing_now(track, just_after)
     assert not position(track_id="other").is_playing_now(track, just_after)
     assert not position().is_playing_now(playing(None), just_after)
-    # One read too long ago to say it is still playing, or by a clock that is behind the provider's.
+    # One read too long ago to say it is still playing.
     assert not position().is_playing_now(track, FETCHED_AT + timedelta(minutes=5))
-    assert not position().is_playing_now(track, FETCHED_AT - timedelta(seconds=5))
+    # One read by a clock a little ahead of this one's is just read.
+    assert position().is_playing_now(track, FETCHED_AT - timedelta(seconds=5))
 
 
 def test_paused_is_a_position_of_this_track_that_was_not_playing():

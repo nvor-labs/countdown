@@ -44,7 +44,6 @@ import functools
 import json
 import logging
 import time
-import urllib.parse
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from http import HTTPStatus
@@ -53,6 +52,7 @@ from typing import TYPE_CHECKING, Any
 import requests
 from redis.exceptions import RedisError
 
+from countdown_api import internal
 from countdown_api import keys as store_keys
 from countdown_providers.broker import InternalApiError
 from countdown_providers.config import Settings
@@ -120,18 +120,11 @@ def top_key(device_id: str) -> str:
     return store_keys.spotify_top(device_id)
 
 
-# The broker's internal API for this provider (countdown-server's broker/routes/internal/music.py).
-API_PATH = "/internal/providers/music"
 # What the broker answers for a screen whose owner hasn't linked Spotify (or when it isn't set up for it): fetched as
 # "nothing playing". Any other failure skips the screen.
 NOT_LINKED = frozenset({"not_linked", "not_configured"})
 # The broker's answer when Spotify wouldn't refresh the token (a revoked link): Spotify's failure, not the broker's.
 SPOTIFY_UNAVAILABLE = "spotify_unavailable"
-
-
-def device_path(device_id: str, route: str) -> str:
-    """Return the internal API's path of one of a device's routes."""
-    return f"{API_PATH}/devices/{urllib.parse.quote(device_id, safe='')}/{route}"
 
 
 def not_linked(error: InternalApiError) -> bool:
@@ -146,7 +139,7 @@ def wanted_devices(client: InternalClient) -> list[str]:
     always ["spotify"]; one without it (an older broker may list other services) is left out, and any other service
     listed is ignored. Raises InternalApiError if the broker can't say.
     """
-    targets = client.get_json(f"{API_PATH}/targets").get("targets")
+    targets = client.get_json(internal.LIST_MUSIC_TARGETS.path()).get("targets")
     if not isinstance(targets, list):
         msg = "Internal API: GET answered no targets"
         raise InternalApiError(msg)
@@ -172,7 +165,7 @@ class SpotifyAccess:
     def __init__(self, client: InternalClient, device_id: str) -> None:
         """Ask for nothing yet: the first call() does, so a device rate-limited (429) asks for no token."""
         self._client = client
-        self._path = device_path(device_id, "spotify-token")
+        self._path = internal.GET_SPOTIFY_PROVIDER_TOKEN.path(device_id=device_id)
         self._token: str | None = None
         self._asked = False
         self._refreshed = False
@@ -270,14 +263,14 @@ def playback_part(answer: dict, fetched_at: datetime) -> dict | None:
     }
 
 
-def stored(fetched_at: datetime, part: dict) -> str:
-    """Return the stored JSON: when it was fetched, and Spotify's part."""
-    return json.dumps({"fetched_at": fetched_at.isoformat(), SPOTIFY: part})
+def stored(fetched_at: datetime, part: dict, **extra: object) -> str:
+    """Return the stored JSON: when it was fetched, Spotify's part, and `extra`'s fields."""
+    return json.dumps({"fetched_at": fetched_at.isoformat(), SPOTIFY: part, **extra})
 
 
 def stored_player(fetched_at: datetime, queue: dict, playback: dict | None) -> str:
     """Return the player key's JSON: `stored`, and Spotify's position (null when it shows no track)."""
-    return json.dumps({**json.loads(stored(fetched_at, queue)), "spotify_playback": playback})
+    return stored(fetched_at, queue, spotify_playback=playback)
 
 
 def track_id(answer: dict) -> str | None:
