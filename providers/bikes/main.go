@@ -85,7 +85,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	rdb := redis.NewClient(opts)
 	defer func() { _ = rdb.Close() }()
 
-	p := newProvider(rdb, &http.Client{Timeout: 30 * time.Second}, defaultSystems(), logger)
+	p := newProvider(rdb, &http.Client{Timeout: 30 * time.Second}, defaultSystems(os.Getenv("TFL_APP_KEY")), logger)
 	changed := make(chan struct{}, 1)
 	go listen(ctx, rdb, changed)
 	logger.Info("Starting the bikes provider", "systems", len(p.systems))

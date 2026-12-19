@@ -23,11 +23,12 @@ const infoEvery = time.Hour
 
 const maxFeedBytes = 64 << 20
 
-// systemConfig is a bike-share system to read. Name, Operator and Attribution, where set, stand in for what its
-// system_information says.
+// systemConfig is a bike-share system to read: its GBFS feeds, from Discovery, or with BikePoints TfL's docks, from
+// there. Name, Operator and Attribution, where set, stand in for what its system_information says.
 type systemConfig struct {
 	ID          string
 	Discovery   string
+	BikePoints  string
 	Languages   []string
 	Headers     map[string]string
 	Name        string
@@ -35,10 +36,16 @@ type systemConfig struct {
 	Attribution string
 }
 
-func defaultSystems() []systemConfig {
+// defaultSystems are the systems read. tflAppKey, TfL's API key, goes in a header: a failed request's URL is logged.
+// Without one none is sent, as TfL refuses a key it doesn't know; it only limits requests harder.
+func defaultSystems(tflAppKey string) []systemConfig {
 	english := []string{"en"}
 	norwegian := []string{"nb", "no", "nn", "en"}
 	entur := map[string]string{"ET-Client-Name": clientName}
+	tfl := map[string]string{}
+	if tflAppKey != "" {
+		tfl["app_key"] = tflAppKey
+	}
 	return []systemConfig{
 		{ID: "lyft_nyc", Discovery: "https://gbfs.citibikenyc.com/gbfs/2.3/gbfs.json", Languages: english},
 		{
@@ -61,6 +68,10 @@ func defaultSystems() []systemConfig {
 		{
 			ID: "boltoslo", Discovery: "https://api.entur.io/mobility/v2/gbfs/v3/boltoslo/gbfs",
 			Languages: norwegian, Headers: entur,
+		},
+		{
+			ID: "tfl_london", BikePoints: "https://api.tfl.gov.uk/BikePoint", Headers: tfl,
+			Name: "Santander Cycles", Operator: "Transport for London", Attribution: tflCredit,
 		},
 	}
 }
@@ -104,6 +115,9 @@ func (s *system) due(positions []countdownapi.BikePosition, now time.Time) bool 
 // refresh reads the system's feeds. With its information read before, a failure to read it again leaves the old,
 // and is tried again next cycle.
 func (s *system) refresh(ctx context.Context, client *http.Client, now time.Time) error {
+	if s.config.BikePoints != "" {
+		return s.refreshBikePoints(ctx, client, now)
+	}
 	var infoErr error
 	if s.infoAt.IsZero() || now.Sub(s.infoAt) >= infoEvery {
 		infoErr = s.readInformation(ctx, client, now)

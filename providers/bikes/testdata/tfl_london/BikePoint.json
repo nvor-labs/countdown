@@ -1,0 +1,608 @@
+[
+  {
+    "$type": "Tfl.Api.Presentation.Entities.Place, Tfl.Api.Presentation.Entities",
+    "id": "BikePoints_341",
+    "url": "/Place/BikePoints_341",
+    "commonName": "Craven Street, Strand",
+    "placeType": "BikePoint",
+    "additionalProperties": [
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "TerminalName",
+        "sourceSystemKey": "BikePoints",
+        "value": "001160",
+        "modified": "2026-12-19T00:38:44.443Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "Installed",
+        "sourceSystemKey": "BikePoints",
+        "value": "true",
+        "modified": "2026-12-19T00:38:44.443Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "Locked",
+        "sourceSystemKey": "BikePoints",
+        "value": "false",
+        "modified": "2026-12-19T00:38:44.443Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "InstallDate",
+        "sourceSystemKey": "BikePoints",
+        "value": "1280222160000",
+        "modified": "2026-12-19T00:38:44.443Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "RemovalDate",
+        "sourceSystemKey": "BikePoints",
+        "value": "",
+        "modified": "2026-12-19T00:38:44.443Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "Temporary",
+        "sourceSystemKey": "BikePoints",
+        "value": "false",
+        "modified": "2026-12-19T00:38:44.443Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "NbBikes",
+        "sourceSystemKey": "BikePoints",
+        "value": "9",
+        "modified": "2026-12-19T00:38:44.443Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "NbEmptyDocks",
+        "sourceSystemKey": "BikePoints",
+        "value": "10",
+        "modified": "2026-12-19T00:38:44.443Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "NbDocks",
+        "sourceSystemKey": "BikePoints",
+        "value": "20",
+        "modified": "2026-12-19T00:38:44.443Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "NbStandardBikes",
+        "sourceSystemKey": "BikePoints",
+        "value": "6",
+        "modified": "2026-12-19T00:38:44.443Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "NbEBikes",
+        "sourceSystemKey": "BikePoints",
+        "value": "3",
+        "modified": "2026-12-19T00:38:44.443Z"
+      }
+    ],
+    "children": [],
+    "childrenUrls": [],
+    "lat": 51.508103,
+    "lon": -0.126021
+  },
+  {
+    "$type": "Tfl.Api.Presentation.Entities.Place, Tfl.Api.Presentation.Entities",
+    "id": "BikePoints_354",
+    "url": "/Place/BikePoints_354",
+    "commonName": "Northumberland  Avenue , Strand",
+    "placeType": "BikePoint",
+    "additionalProperties": [
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "TerminalName",
+        "sourceSystemKey": "BikePoints",
+        "value": "001097",
+        "modified": "2026-12-18T22:43:53.57Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "Installed",
+        "sourceSystemKey": "BikePoints",
+        "value": "true",
+        "modified": "2026-12-18T22:43:53.57Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "Locked",
+        "sourceSystemKey": "BikePoints",
+        "value": "true",
+        "modified": "2026-12-18T22:43:53.57Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "InstallDate",
+        "sourceSystemKey": "BikePoints",
+        "value": "",
+        "modified": "2026-12-18T22:43:53.57Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "RemovalDate",
+        "sourceSystemKey": "BikePoints",
+        "value": "",
+        "modified": "2026-12-18T22:43:53.57Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "Temporary",
+        "sourceSystemKey": "BikePoints",
+        "value": "false",
+        "modified": "2026-12-18T22:43:53.57Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "NbBikes",
+        "sourceSystemKey": "BikePoints",
+        "value": "5",
+        "modified": "2026-12-18T22:43:53.57Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "NbEmptyDocks",
+        "sourceSystemKey": "BikePoints",
+        "value": "12",
+        "modified": "2026-12-18T22:43:53.57Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "NbDocks",
+        "sourceSystemKey": "BikePoints",
+        "value": "17",
+        "modified": "2026-12-18T22:43:53.57Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "NbStandardBikes",
+        "sourceSystemKey": "BikePoints",
+        "value": "5",
+        "modified": "2026-12-18T22:43:53.57Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "NbEBikes",
+        "sourceSystemKey": "BikePoints",
+        "value": "0",
+        "modified": "2026-12-18T22:43:53.57Z"
+      }
+    ],
+    "children": [],
+    "childrenUrls": [],
+    "lat": 51.506767,
+    "lon": -0.123702
+  },
+  {
+    "$type": "Tfl.Api.Presentation.Entities.Place, Tfl.Api.Presentation.Entities",
+    "id": "BikePoints_233",
+    "url": "/Place/BikePoints_233",
+    "commonName": "Pall Mall East, West End",
+    "placeType": "BikePoint",
+    "additionalProperties": [
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "TerminalName",
+        "sourceSystemKey": "BikePoints",
+        "value": "001153",
+        "modified": "2026-12-18T22:18:44.357Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "Installed",
+        "sourceSystemKey": "BikePoints",
+        "value": "true",
+        "modified": "2026-12-18T22:18:44.357Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "Locked",
+        "sourceSystemKey": "BikePoints",
+        "value": "false",
+        "modified": "2026-12-18T22:18:44.357Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "InstallDate",
+        "sourceSystemKey": "BikePoints",
+        "value": "1279624260000",
+        "modified": "2026-12-18T22:18:44.357Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "RemovalDate",
+        "sourceSystemKey": "BikePoints",
+        "value": "",
+        "modified": "2026-12-18T22:18:44.357Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "Temporary",
+        "sourceSystemKey": "BikePoints",
+        "value": "false",
+        "modified": "2026-12-18T22:18:44.357Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "NbBikes",
+        "sourceSystemKey": "BikePoints",
+        "value": "",
+        "modified": "2026-12-18T22:18:44.357Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "NbEmptyDocks",
+        "sourceSystemKey": "BikePoints",
+        "value": "",
+        "modified": "2026-12-18T22:18:44.357Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "NbDocks",
+        "sourceSystemKey": "BikePoints",
+        "value": "22",
+        "modified": "2026-12-18T22:18:44.357Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "NbStandardBikes",
+        "sourceSystemKey": "BikePoints",
+        "value": "",
+        "modified": "2026-12-18T22:18:44.357Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "NbEBikes",
+        "sourceSystemKey": "BikePoints",
+        "value": "",
+        "modified": "2026-12-18T22:18:44.357Z"
+      }
+    ],
+    "children": [],
+    "childrenUrls": [],
+    "lat": 51.50777,
+    "lon": -0.130699
+  },
+  {
+    "$type": "Tfl.Api.Presentation.Entities.Place, Tfl.Api.Presentation.Entities",
+    "id": "BikePoints_391",
+    "url": "/Place/BikePoints_391",
+    "commonName": "Clifford Street, Mayfair",
+    "placeType": "BikePoint",
+    "additionalProperties": [
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "TerminalName",
+        "sourceSystemKey": "BikePoints",
+        "value": "002688",
+        "modified": "2026-12-18T23:21:34.327Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "Installed",
+        "sourceSystemKey": "BikePoints",
+        "value": "true",
+        "modified": "2026-12-18T23:21:34.327Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "Locked",
+        "sourceSystemKey": "BikePoints",
+        "value": "false",
+        "modified": "2026-12-18T23:21:34.327Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "InstallDate",
+        "sourceSystemKey": "BikePoints",
+        "value": "1297956480000",
+        "modified": "2026-12-18T23:21:34.327Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "RemovalDate",
+        "sourceSystemKey": "BikePoints",
+        "value": "1539846000000",
+        "modified": "2026-12-18T23:21:34.327Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "Temporary",
+        "sourceSystemKey": "BikePoints",
+        "value": "false",
+        "modified": "2026-12-18T23:21:34.327Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "NbBikes",
+        "sourceSystemKey": "BikePoints",
+        "value": "1",
+        "modified": "2026-12-18T23:21:34.327Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "NbEmptyDocks",
+        "sourceSystemKey": "BikePoints",
+        "value": "13",
+        "modified": "2026-12-18T23:21:34.327Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "NbDocks",
+        "sourceSystemKey": "BikePoints",
+        "value": "17",
+        "modified": "2026-12-18T23:21:34.327Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "NbStandardBikes",
+        "sourceSystemKey": "BikePoints",
+        "value": "1",
+        "modified": "2026-12-18T23:21:34.327Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "NbEBikes",
+        "sourceSystemKey": "BikePoints",
+        "value": "0",
+        "modified": "2026-12-18T23:21:34.327Z"
+      }
+    ],
+    "children": [],
+    "childrenUrls": [],
+    "lat": 51.510662,
+    "lon": -0.142345
+  },
+  {
+    "$type": "Tfl.Api.Presentation.Entities.Place, Tfl.Api.Presentation.Entities",
+    "id": "BikePoints_49",
+    "url": "/Place/BikePoints_49",
+    "commonName": "Curzon Street, Mayfair",
+    "placeType": "BikePoint",
+    "additionalProperties": [
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "TerminalName",
+        "sourceSystemKey": "BikePoints",
+        "value": "003437",
+        "modified": "2026-12-18T17:27:05.503Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "Installed",
+        "sourceSystemKey": "BikePoints",
+        "value": "true",
+        "modified": "2026-12-18T17:27:05.503Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "Locked",
+        "sourceSystemKey": "BikePoints",
+        "value": "false",
+        "modified": "2026-12-18T17:27:05.503Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "InstallDate",
+        "sourceSystemKey": "BikePoints",
+        "value": "1278749940000",
+        "modified": "2026-12-18T17:27:05.503Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "RemovalDate",
+        "sourceSystemKey": "BikePoints",
+        "value": "",
+        "modified": "2026-12-18T17:27:05.503Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "Temporary",
+        "sourceSystemKey": "BikePoints",
+        "value": "false",
+        "modified": "2026-12-18T17:27:05.503Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "NbBikes",
+        "sourceSystemKey": "BikePoints",
+        "value": "0",
+        "modified": "2026-12-18T17:27:05.503Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "NbEmptyDocks",
+        "sourceSystemKey": "BikePoints",
+        "value": "0",
+        "modified": "2026-12-18T17:27:05.503Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "NbDocks",
+        "sourceSystemKey": "BikePoints",
+        "value": "0",
+        "modified": "2026-12-18T17:27:05.503Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "NbStandardBikes",
+        "sourceSystemKey": "BikePoints",
+        "value": "0",
+        "modified": "2026-12-18T17:27:05.503Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "NbEBikes",
+        "sourceSystemKey": "BikePoints",
+        "value": "0",
+        "modified": "2026-12-18T17:27:05.503Z"
+      }
+    ],
+    "children": [],
+    "childrenUrls": [],
+    "lat": 51.507069,
+    "lon": -0.145904
+  },
+  {
+    "$type": "Tfl.Api.Presentation.Entities.Place, Tfl.Api.Presentation.Entities",
+    "id": "BikePoints_786",
+    "url": "/Place/BikePoints_786",
+    "commonName": "Lee Valley VeloPark, Queen Elizabeth Olympic Park",
+    "placeType": "BikePoint",
+    "additionalProperties": [
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "TerminalName",
+        "sourceSystemKey": "BikePoints",
+        "value": "300029",
+        "modified": "2026-12-18T22:48:02.777Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "Installed",
+        "sourceSystemKey": "BikePoints",
+        "value": "true",
+        "modified": "2026-12-18T22:48:02.777Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "Locked",
+        "sourceSystemKey": "BikePoints",
+        "value": "false",
+        "modified": "2026-12-18T22:48:02.777Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "InstallDate",
+        "sourceSystemKey": "BikePoints",
+        "value": "1451918160000",
+        "modified": "2026-12-18T22:48:02.777Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "RemovalDate",
+        "sourceSystemKey": "BikePoints",
+        "value": "",
+        "modified": "2026-12-18T22:48:02.777Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "Temporary",
+        "sourceSystemKey": "BikePoints",
+        "value": "false",
+        "modified": "2026-12-18T22:48:02.777Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "NbBikes",
+        "sourceSystemKey": "BikePoints",
+        "value": "5",
+        "modified": "2026-12-18T22:48:02.777Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "NbEmptyDocks",
+        "sourceSystemKey": "BikePoints",
+        "value": "35",
+        "modified": "2026-12-18T22:48:02.777Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "NbDocks",
+        "sourceSystemKey": "BikePoints",
+        "value": "44",
+        "modified": "2026-12-18T22:48:02.777Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "NbStandardBikes",
+        "sourceSystemKey": "BikePoints",
+        "value": "4",
+        "modified": "2026-12-18T22:48:02.777Z"
+      },
+      {
+        "$type": "Tfl.Api.Presentation.Entities.AdditionalProperties, Tfl.Api.Presentation.Entities",
+        "category": "Description",
+        "key": "NbEBikes",
+        "sourceSystemKey": "BikePoints",
+        "value": "1",
+        "modified": "2026-12-18T22:48:02.777Z"
+      }
+    ],
+    "children": [],
+    "childrenUrls": [],
+    "lat": 51.549369,
+    "lon": -0.015717
+  }
+]

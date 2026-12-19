@@ -23,6 +23,8 @@ import (
 
 var sixPM = time.Date(2026, 12, 11, 18, 0, 0, 0, time.UTC)
 
+const testAppKey = "tfl-app-key"
+
 type written struct {
 	value []byte
 	ttl   time.Duration
@@ -88,19 +90,25 @@ type feedServer struct {
 	mu       sync.Mutex
 	requests []request
 	failing  map[string]bool
+	answers  map[string]string // what a system answers every request with, in place of its testdata
 }
 
 func newFeedServer(t *testing.T) *feedServer {
 	t.Helper()
-	fs := &feedServer{failing: map[string]bool{}}
+	fs := &feedServer{failing: map[string]bool{}, answers: map[string]string{}}
 	fs.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		system, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 		fs.mu.Lock()
 		fs.requests = append(fs.requests, request{system: system, header: r.Header.Clone()})
 		failing := fs.failing[system]
+		answer, answered := fs.answers[system]
 		fs.mu.Unlock()
 		if failing {
 			http.Error(w, "down for maintenance", http.StatusServiceUnavailable)
+			return
+		}
+		if answered {
+			_, _ = w.Write([]byte(answer))
 			return
 		}
 		file := r.URL.Path
@@ -120,8 +128,12 @@ func newFeedServer(t *testing.T) *feedServer {
 }
 
 func (fs *feedServer) systems() []systemConfig {
-	configs := defaultSystems()
+	configs := defaultSystems(testAppKey)
 	for i := range configs {
+		if configs[i].BikePoints != "" {
+			configs[i].BikePoints = fs.URL + "/" + configs[i].ID + "/BikePoint"
+			continue
+		}
 		configs[i].Discovery = fs.URL + "/" + configs[i].ID + "/gbfs.json"
 	}
 	return configs
@@ -131,6 +143,12 @@ func (fs *feedServer) fail(system string) {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 	fs.failing[system] = true
+}
+
+func (fs *feedServer) answer(system, body string) {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	fs.answers[system] = body
 }
 
 // systemsAsked are the systems asked for anything since the last call, sorted.
@@ -350,7 +368,9 @@ func TestSystemsFarFromEveryPositionAreReadHourly(t *testing.T) {
 		return feeds.systemsAsked()
 	}
 
-	all := []string{"bcycle_lametro", "boltoslo", "lime_new_york", "lyft_nyc", "oslobysykkel", "rydeoslo", "voioslo"}
+	all := []string{
+		"bcycle_lametro", "boltoslo", "lime_new_york", "lyft_nyc", "oslobysykkel", "rydeoslo", "tfl_london", "voioslo",
+	}
 	if got := cycleAt(sixPM); !slices.Equal(got, all) {
 		t.Errorf("first cycle asked %v, want every system", got)
 	}

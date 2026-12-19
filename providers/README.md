@@ -117,7 +117,8 @@ makes the notices when it draws, in the screen's language:
   within seconds.
 - **Bikes.** Go, in `providers/bikes` (its own module, built against the api submodule): bikes and docks near each
   subscribed position from public GBFS feeds, those of Citi Bike, Lime New York, LA Metro Bike Share and Oslo Bysykkel,
-  and of Voi, Ryde and Bolt in Oslo through Entur's mobility API.
+  and of Voi, Ryde and Bolt in Oslo through Entur's mobility API. London's Santander Cycles have no GBFS feed: their
+  docks come from TfL's BikePoint (`tfl.go`), all of them in one request.
 - **The broker's providers** (see below). Moved from countdown-server, each writing the same keys, values and TTLs as
   its copy there did, so a screen can't tell which wrote them. Each reads its subscribed devices
   from `v1:sub:<name>` (music's is `v1:sub:spotify`) and asks the broker's internal API once a cycle which of them to
@@ -154,7 +155,7 @@ Logs are JSON lines on stderr; `LOG_LEVEL=debug` shows each cycle.
 | `REDIS_URL` | `redis://127.0.0.1:6379/0` | |
 | `REDIS_PASSWORD` | none | kept out of the URL |
 | `SHARD_INDEX`, `SHARD_COUNT` | `0`, `1` | see below |
-| `TFL_APP_KEY` | none | TfL providers only |
+| `TFL_APP_KEY` | none | TfL providers and `bikes` only |
 | `SWIFTLY_API_KEY` | none | `lametro` only; without it, nothing is written |
 | `BROKER_INTERNAL_URL` | `http://127.0.0.1:5001` | the broker's internal API, for the providers that ask it (below) |
 | `INTERNAL_API_TOKEN` | none | those providers only (`internal.env`); without it their calls to the broker fail |
