@@ -22,7 +22,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
     import redis
-    import requests
 
     from countdown_shared.store.met_office import FeedItem
     from countdown_shared.tfl.models import Postcode
@@ -96,15 +95,12 @@ class StoredMetOfficeWarningsSource(NoticeSource):
 
     name = "Met Office warnings"
 
-    def __init__(
-        self, session: requests.Session, location: Postcode, postcode: str, store: redis.Redis | None = None
-    ) -> None:
+    def __init__(self, location: Postcode, postcode: str, store: redis.Redis | None = None) -> None:
         """Read the warnings for `postcode` (the board's, as configured), which is at `location`, from `store`.
 
         `store` is the renderer's (reader.require_store()) unless given, asked for only when the warnings are read,
         so a renderer without one fails this source alone, not the board.
         """
-        super().__init__(session)
         # The feed the provider reads for this postcode, as the board placed it. Never logged: it says roughly where
         # the board is.
         self.region = region_for(location)

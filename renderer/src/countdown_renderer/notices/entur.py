@@ -85,7 +85,6 @@ class StoredEnturSituationsSource(NoticeSource):
 
     def __init__(self, store: redis.Redis, stop_ids: list[str]) -> None:
         """Read from `store`; `stop_ids` are the configured stop places or quays, as `v1:sub:entur` has them."""
-        # Never asks Entur itself, so it has no session (NoticeSource.__init__).
         self.store = store
         self.stop_ids = list(stop_ids)
 

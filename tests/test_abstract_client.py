@@ -205,14 +205,3 @@ def test_a_slow_call_is_logged_by_client_name_and_a_fast_one_is_not(monkeypatch,
     monkeypatch.setattr(abstract_client, "SLOW_CALL_S", 0)
     asyncio.run(client.update())
     assert "FakeClient: update took" in caplog.text
-
-
-def test_a_client_that_never_uses_its_session_never_makes_one(monkeypatch):
-    made = []
-    monkeypatch.setattr(abstract_client, "retrying_session", lambda: made.append(1))
-    client = FakeClient()
-
-    asyncio.run(client.update())
-    client.__del__()
-
-    assert made == []

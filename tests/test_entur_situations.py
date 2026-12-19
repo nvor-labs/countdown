@@ -359,7 +359,7 @@ def test_a_key_error_in_a_source_is_still_a_bug_with_its_traceback(clock, caplog
 
     board = NoticeBoardClient(TEST_DEVICE_ID, NoticeBoardSettings(postcode=None))
     board.sources = []
-    board.use_client_sources([Broken(requests.Session())])
+    board.use_client_sources([Broken()])
     with pytest.raises(RuntimeError):
         asyncio.run(board.update())
 

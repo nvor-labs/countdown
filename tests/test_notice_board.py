@@ -3,7 +3,6 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
-import requests
 import responses
 from config_factory import make_config, stops
 from PIL import Image, ImageDraw
@@ -105,7 +104,7 @@ def test_met_office_empty_feed_has_no_notices():
 @pytest.mark.parametrize("width", [262, 470, 790])
 def test_cached_notice_clocks_reformat_without_rewriting_feed_text(now, hour_24, hour_12, width, monkeypatch):
     warnings = parse_warnings(AMBER_AND_YELLOW, NOW)
-    reminders = ClockChangeSource(requests.Session()).fetch(now)
+    reminders = ClockChangeSource().fetch(now)
     free_text = "Works at 18:00"
     notices = [*warnings[:2], *reminders, Notice("TfL", Severity.INFO, free_text)]
     expiries = [n.valid_until for n in notices]
@@ -220,14 +219,14 @@ BANK_HOLIDAYS = {
     ],
 )
 def test_clock_change_is_mentioned_in_the_week_before(now, expected):
-    notices = ClockChangeSource(requests.Session()).fetch(now)
+    notices = ClockChangeSource().fetch(now)
 
     assert [f"{n.text} {format_clock(n.display_time)}" for n in notices] == expected
     assert all(n.severity == Severity.REMINDER for n in notices)
 
 
 def test_clock_change_notice_ends_when_the_clocks_change():
-    [notice] = ClockChangeSource(requests.Session()).fetch(datetime(2026, 10, 24, 18, tzinfo=UTC))
+    [notice] = ClockChangeSource().fetch(datetime(2026, 10, 24, 18, tzinfo=UTC))
 
     assert notice.valid_until == datetime(2026, 10, 25, 1, tzinfo=UTC)
 
@@ -243,7 +242,6 @@ def test_reminders_rank_below_current_problems_but_above_planned_works():
 
 class FakeSource(NoticeSource):
     def __init__(self, name: str, *answers: list[Notice] | Exception):
-        super().__init__(requests.Session())
         self.name = name
         self.answers = list(answers)
         self.calls = 0
@@ -384,7 +382,7 @@ def test_board_shows_what_the_sources_still_there_say_when_another_has_expired(c
 def test_board_says_not_available_rather_than_all_clear_when_every_sources_key_has_expired(clock):
     """The local sources (the clocks) can't vouch for the rest: "All clear" would be a guess."""
     client = board_with(
-        ClockChangeSource(requests.Session()),
+        ClockChangeSource(),
         FakeSource("tfl", NoStoredTflNoticesError("gone")),
         FakeSource("met", NoStoredTflNoticesError("gone too")),
     )

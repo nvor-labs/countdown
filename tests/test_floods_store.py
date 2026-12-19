@@ -11,7 +11,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-import requests
 import responses
 from test_utils import TEST_DEVICE_ID
 
@@ -73,7 +72,7 @@ def test_the_notices_from_the_store_are_the_ones_the_board_made_from_the_ea(stor
     store.set(keys.floods(postcode), json.dumps(stored(postcode)))
     language(lang)
 
-    notices = StoredFloodWarningsSource(requests.Session(), postcode).fetch(NOW)
+    notices = StoredFloodWarningsSource(postcode).fetch(NOW)
 
     assert [as_json(notice) for notice in notices] == EA_NOTICES[postcode][lang]
     assert len(no_http.calls) == 0
@@ -82,7 +81,7 @@ def test_the_notices_from_the_store_are_the_ones_the_board_made_from_the_ea(stor
 def test_the_language_is_worked_out_as_the_notices_are_read(store, language):
     """The store holds the EA's words, not the board's: the same value reads in whatever language the screen is in."""
     store.set(keys.floods("YO1 7HH"), json.dumps(stored("YO1 7HH")))
-    source = StoredFloodWarningsSource(requests.Session(), "YO1 7HH")
+    source = StoredFloodWarningsSource("YO1 7HH")
 
     english = source.fetch(NOW)
     language("nb")
@@ -99,18 +98,18 @@ def test_the_language_is_worked_out_as_the_notices_are_read(store, language):
 def test_a_place_with_nothing_in_force_is_all_clear_not_missing(store):
     store.set(keys.floods("CF10 1EP"), json.dumps(stored("CF10 1EP")))
 
-    assert StoredFloodWarningsSource(requests.Session(), "CF10 1EP").fetch(NOW) == []
+    assert StoredFloodWarningsSource("CF10 1EP").fetch(NOW) == []
 
 
 def test_the_key_is_the_postcodes_place_however_the_postcode_is_written(store):
     store.set("v1:notices:floods:SE173LL", json.dumps(stored("SE17 3LL")))
 
-    assert len(StoredFloodWarningsSource(requests.Session(), "se17 3ll").fetch(NOW)) == 3
+    assert len(StoredFloodWarningsSource("se17 3ll").fetch(NOW)) == 3
 
 
 def test_no_warnings_in_the_store_raises_without_naming_the_postcode(store, no_http):
     with pytest.raises(NoStoredFloodsError) as raised:
-        StoredFloodWarningsSource(requests.Session(), "SE17 3LL").fetch(NOW)
+        StoredFloodWarningsSource("SE17 3LL").fetch(NOW)
 
     assert isinstance(raised.value, reader.NoStoredDataError)
     assert "SE17" not in str(raised.value)
@@ -121,7 +120,7 @@ def test_a_renderer_without_a_store_says_so(monkeypatch):
     monkeypatch.setattr(reader, "store", lambda: None)
 
     with pytest.raises(reader.StoreNotConfiguredError):
-        StoredFloodWarningsSource(requests.Session(), "SE17 3LL").fetch(NOW)
+        StoredFloodWarningsSource("SE17 3LL").fetch(NOW)
 
 
 @pytest.fixture
@@ -142,7 +141,7 @@ def clock(monkeypatch):
 def test_the_board_drops_the_flood_notices_once_the_key_has_expired(store, clock, no_http):
     store.set(keys.floods("SE17 3LL"), json.dumps(stored("SE17 3LL")))
     board = NoticeBoardClient(TEST_DEVICE_ID, NoticeBoardSettings(postcode=None))
-    board.sources = [StoredFloodWarningsSource(requests.Session(), "SE17 3LL")]
+    board.sources = [StoredFloodWarningsSource("SE17 3LL")]
     first = asyncio.run(board.update()).notices
 
     store.delete(keys.floods("SE17 3LL"))  # the provider's down, and its key has expired

@@ -312,14 +312,14 @@ def test_the_stored_warnings_make_the_notices_the_feed_made(language):
 
 def test_the_stored_source_reads_its_postcodes_key(store, language):
     store.set("v1:notices:met-office:SE173LL", json.dumps(STORED))
-    source = StoredMetOfficeWarningsSource(requests.Session(), SOUTHWARK, "SE17 3LL")
+    source = StoredMetOfficeWarningsSource(SOUTHWARK, "SE17 3LL")
 
     assert source.region == "se"
     assert_same_notices(source.fetch(NOW), FEED_NOTICES[language])
 
 
 def test_a_postcode_not_in_the_store_raises_a_no_stored_data_error_that_doesnt_say_where(store):
-    source = StoredMetOfficeWarningsSource(requests.Session(), SOUTHWARK, "SE17 3LL")
+    source = StoredMetOfficeWarningsSource(SOUTHWARK, "SE17 3LL")
 
     with pytest.raises(NoStoredWarningsError) as raised:
         source.fetch(NOW)
@@ -330,7 +330,7 @@ def test_a_postcode_not_in_the_store_raises_a_no_stored_data_error_that_doesnt_s
 
 def test_a_renderer_without_a_store_fails_only_this_source_and_only_when_it_reads(monkeypatch):
     monkeypatch.setattr(reader, "store", lambda: None)
-    source = StoredMetOfficeWarningsSource(requests.Session(), SOUTHWARK, "SE17 3LL")  # doesn't raise
+    source = StoredMetOfficeWarningsSource(SOUTHWARK, "SE17 3LL")  # doesn't raise
 
     with pytest.raises(reader.StoreNotConfiguredError):
         source.fetch(NOW)
@@ -359,7 +359,7 @@ def board_with_source(source) -> NoticeBoardClient:
 
 def test_the_board_drops_the_warnings_once_the_key_has_expired(store, clock):
     store.set(keys.met_office("SE17 3LL"), json.dumps(STORED))
-    client = board_with_source(StoredMetOfficeWarningsSource(requests.Session(), SOUTHWARK, "SE17 3LL"))
+    client = board_with_source(StoredMetOfficeWarningsSource(SOUTHWARK, "SE17 3LL"))
     first = asyncio.run(client.update()).notices
 
     store.delete(keys.met_office("SE17 3LL"))  # the provider's down, and its key has lapsed
@@ -381,7 +381,7 @@ def test_the_board_shows_what_the_provider_wrote_for_its_postcode(api, clock, la
 
     asyncio.run(cycle())
     renderer_redis = located.store
-    board = board_with_source(StoredMetOfficeWarningsSource(requests.Session(), SOUTHWARK, "SE17 3LL", renderer_redis))
+    board = board_with_source(StoredMetOfficeWarningsSource(SOUTHWARK, "SE17 3LL", renderer_redis))
 
     in_force = [
         n for n in FEED_NOTICES[language] if n["valid_until"] is None or datetime.fromisoformat(n["valid_until"]) > NOW

@@ -6,7 +6,7 @@ countdown-api's messages (notices.messages), as the other Norwegian notices are.
 """
 
 from datetime import datetime, time, timedelta
-from typing import TYPE_CHECKING, override
+from typing import override
 
 from countdown_renderer.notices.calendar import when
 from countdown_renderer.notices.messages import say
@@ -14,9 +14,6 @@ from countdown_renderer.notices.norway import NORWAY_TIME
 from countdown_renderer.notices.notice import Notice, NoticeSource, Severity
 from countdown_shared.store import keys, reader
 from countdown_shared.store.bins import StoredBinCollections
-
-if TYPE_CHECKING:
-    import requests
 
 # How far ahead a collection is shown: the week before it, so it's there for the evening the bins go out.
 AHEAD = timedelta(days=7)
@@ -31,9 +28,8 @@ class StoredBinCollectionSource(NoticeSource):
 
     name = "Bin collection"
 
-    def __init__(self, session: requests.Session, address: str) -> None:
-        """Read `address`'s days (its v1:sub:address member). `session` is the board's, unused: this reads the store."""
-        super().__init__(session)
+    def __init__(self, address: str) -> None:
+        """Read `address`'s days (its v1:sub:address member)."""
         self.address = address
 
     @override

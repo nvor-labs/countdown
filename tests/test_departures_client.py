@@ -3,7 +3,6 @@
 import asyncio
 
 import pytest
-from requests.adapters import HTTPAdapter
 from test_utils import TEST_DEVICE_ID, put_departures
 from tfl_fixtures import BUS_STOP_JSON, METRO_STOP_JSON
 
@@ -303,14 +302,6 @@ def test_update_says_so_when_no_stops_are_configured():
     client = DeparturesClient(TEST_DEVICE_ID, make_config([]))
 
     assert asyncio.run(client.update()).message == "Needs configuring"
-
-
-def test_session_has_retry_adapter_mounted():
-    """Every client keeps a retrying session, even though the departures and their notices come from the store."""
-    client = DeparturesClient(TEST_DEVICE_ID, make_config())
-    adapter = client.session.get_adapter("https://api.tfl.gov.uk")
-    assert isinstance(adapter, HTTPAdapter)
-    assert adapter.max_retries.total == 3
 
 
 def test_the_configured_style_reaches_the_panels_with_every_departure_grouped_by_route(store):

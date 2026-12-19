@@ -120,7 +120,7 @@ class StoredParcelsSource(NoticeSource):
     name = "Parcels"
 
     def __init__(self, device_id: str) -> None:
-        """Read the device `device_id`'s parcels from the store (no HTTP, so no session)."""
+        """Read the device `device_id`'s parcels from the store."""
         self.device_id = device_id
 
     @override

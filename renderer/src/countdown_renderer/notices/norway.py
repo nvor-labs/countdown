@@ -19,8 +19,6 @@ from countdown_shared.store import keys, reader
 from countdown_shared.store.metalerts import StoredMetAlerts
 
 if TYPE_CHECKING:
-    import requests
-
     from countdown_shared.tfl.models import Postcode
 
 logger = logging.getLogger(__name__)
@@ -194,9 +192,8 @@ class StoredMetAlertsSource(NoticeSource):
 
     name = "MET weather warnings"
 
-    def __init__(self, session: requests.Session, location: Postcode) -> None:
-        """Pick out the warnings for `location`. `session` is the board's, unused: this reads the store, not MET."""
-        super().__init__(session)
+    def __init__(self, location: Postcode) -> None:
+        """Pick out the warnings for `location`."""
         self.location = location
 
     @override

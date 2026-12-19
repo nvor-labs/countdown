@@ -1,7 +1,6 @@
 """The base class of the API clients, and the states a client goes through."""
 
 import asyncio
-import functools
 import logging
 import time
 from abc import ABC, abstractmethod
@@ -10,13 +9,10 @@ from enum import StrEnum, auto
 from typing import TYPE_CHECKING, Any
 
 from countdown_renderer.system_screens.message_panel import MessagePanel
-from countdown_shared.core.http_session import retrying_session
 from countdown_shared.i18n import N_
 from countdown_shared.store.reader import NoStoredDataError
 
 if TYPE_CHECKING:
-    import requests
-
     from countdown_renderer.notices.notice import NoticeSource
     from countdown_renderer.panel import Panel
 
@@ -42,7 +38,7 @@ class ClientStatus(StrEnum):
 
 
 class AbstractClient[C = Any](ABC):
-    """Base for the API clients: a shared retrying session and a per-endpoint cache for change detection.
+    """Base for the API clients: a per-endpoint cache for change detection.
 
     `C` is the type of the client's config: its section of the broker's config.
 
@@ -65,16 +61,6 @@ class AbstractClient[C = Any](ABC):
         self.last_updated: datetime | None = None
         # Whether the last poll drew "Not available" because the store had nothing for it (its key had expired).
         self.expired = False
-
-    @functools.cached_property
-    def session(self) -> requests.Session:
-        """The retrying session, made on first use: most clients only read the store."""
-        return retrying_session()
-
-    def __del__(self) -> None:
-        """Close the session's connections, if it was made."""
-        if (session := self.__dict__.get("session")) is not None:
-            session.close()
 
     async def initialise(self) -> None:
         """Run initialise_now() in a worker thread."""

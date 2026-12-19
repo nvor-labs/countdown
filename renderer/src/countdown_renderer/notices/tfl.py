@@ -20,8 +20,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
     from datetime import datetime
 
-    import requests
-
     from countdown_shared.store.models import Stored
     from countdown_shared.tfl.models import DisruptedPoint, Line, RoadDisruption
 
@@ -70,9 +68,8 @@ class StoredTflLineStatusSource(StoredTflNoticeSource):
 
     name = "TfL line status"
 
-    def __init__(self, session: requests.Session, stop_ids: list[str]) -> None:
-        """Read the status of the lines serving the TfL stops `stop_ids`; `session` is the board's (unused)."""
-        super().__init__(session)
+    def __init__(self, stop_ids: list[str]) -> None:
+        """Read the status of the lines serving the TfL stops `stop_ids`."""
         self.stop_ids = stop_ids
 
     @override
@@ -90,9 +87,8 @@ class StoredTflStationSource(StoredTflNoticeSource):
 
     name = "TfL stations"
 
-    def __init__(self, session: requests.Session, stop_ids: list[str]) -> None:
-        """Read what's wrong at the TfL stops `stop_ids`; `session` is the board's (unused)."""
-        super().__init__(session)
+    def __init__(self, stop_ids: list[str]) -> None:
+        """Read what's wrong at the TfL stops `stop_ids`."""
         self.stop_ids = stop_ids
 
     @override
@@ -106,9 +102,8 @@ class StoredTflRoadSource(StoredTflNoticeSource):
 
     name = "TfL roads"
 
-    def __init__(self, session: requests.Session, postcode: str) -> None:
+    def __init__(self, postcode: str) -> None:
         """Read the incidents near `postcode` (the broker's, as the provider was subscribed to it)."""
-        super().__init__(session)
         self.postcode = postcode
 
     @override

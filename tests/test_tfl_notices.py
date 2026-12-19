@@ -182,11 +182,10 @@ def run_cycles(redis, *cycle_providers) -> None:
 
 
 def stored_sources() -> tuple[StoredTflLineStatusSource, StoredTflStationSource, StoredTflRoadSource]:
-    session = requests.Session()
     return (
-        StoredTflLineStatusSource(session, STOPS),
-        StoredTflStationSource(session, STOPS),
-        StoredTflRoadSource(session, POSTCODE),
+        StoredTflLineStatusSource(STOPS),
+        StoredTflStationSource(STOPS),
+        StoredTflRoadSource(POSTCODE),
     )
 
 
@@ -651,7 +650,7 @@ def test_a_source_without_a_store_says_so(monkeypatch):
 
 
 def test_a_source_with_no_stops_has_nothing_to_say():
-    assert StoredTflLineStatusSource(requests.Session(), []).fetch(NOW) == []
+    assert StoredTflLineStatusSource([]).fetch(NOW) == []
 
 
 def test_a_line_serving_two_stops_is_one_notice(store):
@@ -665,7 +664,7 @@ def test_a_line_serving_two_stops_is_one_notice(store):
         value = StoredLineStatus.model_validate({"fetched_at": NOW, "stop_id": stop, "lines": [shared]})
         store.set(keys.tfl_line_status(stop), value.model_dump_json())
 
-    notices = StoredTflLineStatusSource(requests.Session(), ["490000077E", "490000077F"]).fetch(NOW)
+    notices = StoredTflLineStatusSource(["490000077E", "490000077F"]).fetch(NOW)
 
     assert notices == [Notice("Bus 133", Severity.SEVERE, "Suspended")]
 
@@ -674,7 +673,7 @@ def test_the_road_source_reads_its_postcodes_place_however_its_written(store):
     value = StoredRoadDisruptions(fetched_at=NOW, postcode=POSTCODE, disruptions=[])
     store.set(keys.tfl_roads("se17 3ll"), value.model_dump_json())
 
-    assert StoredTflRoadSource(requests.Session(), POSTCODE).fetch(NOW) == []
+    assert StoredTflRoadSource(POSTCODE).fetch(NOW) == []
 
 
 # --- Making the notices ------------------------------------------------------------

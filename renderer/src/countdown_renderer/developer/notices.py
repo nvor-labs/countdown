@@ -26,7 +26,6 @@ class DeveloperNoticeSource(NoticeSource):
 
     def __init__(self, store: redis.Redis, device_id: str) -> None:
         """Read the device `device_id`'s developer data from `store`."""
-        # Never asks GitHub itself (the provider does), so it has no session (NoticeSource.__init__).
         self.store = store
         self.device_id = device_id
 

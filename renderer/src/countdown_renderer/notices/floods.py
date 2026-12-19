@@ -14,8 +14,6 @@ from countdown_shared.store.floods import StoredFloods
 if TYPE_CHECKING:
     from datetime import datetime
 
-    import requests
-
     from countdown_shared.notices.models import FloodWarningsResponse
 
 # By the EA's severityLevel: the notice's severity, and the level notice.flood.title words. 4 is "warning no longer in
@@ -55,9 +53,8 @@ class StoredFloodWarningsSource(NoticeSource):
 
     name = "Flood warnings"
 
-    def __init__(self, session: requests.Session, postcode: str) -> None:
-        """Read what the provider found near `postcode`, as the broker sends it (`session` is unused: no HTTP)."""
-        super().__init__(session)
+    def __init__(self, postcode: str) -> None:
+        """Read what the provider found near `postcode`, as the broker sends it."""
         self.key = keys.floods(postcode)
 
     @override
