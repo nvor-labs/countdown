@@ -81,3 +81,12 @@ def test_the_broker_providers_get_time_to_finish_a_cycle_when_stopped() -> None:
     """Each runs its shard as one batch, which SIGTERM lets finish: more than docker's default 10 s."""
     for name in BROKER_PROVIDERS:
         assert services()[name].get("stop_grace_period") == "60s", name
+
+
+def test_the_bikes_provider_runs_locked_down() -> None:
+    """The Go provider writes no files and needs no privileges, so its container grants none."""
+    bikes = services()["bikes"]
+    assert bikes["read_only"] is True
+    assert bikes["cap_drop"] == ["ALL"]
+    assert bikes["security_opt"] == ["no-new-privileges:true"]
+    assert bikes["mem_limit"] == "256m"

@@ -110,7 +110,7 @@ jobs:
         id: image
         env:
           INPUTS_HASH: ${{ hashFiles('dev/snapshots.Dockerfile', 'uv.lock', 'pyproject.toml', 'api/pyproject.toml', 'shared/pyproject.toml', 'renderer/pyproject.toml', 'providers/pyproject.toml') }}
-        run: echo "ref=ghcr.io/nvor-labs/countdown-snapshots:${INPUTS_HASH:0:16}" >> "$GITHUB_OUTPUT"
+        run: echo "ref=ghcr.io/${{ github.repository_owner }}/countdown-snapshots:${INPUTS_HASH:0:16}" >> "$GITHUB_OUTPUT"
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:

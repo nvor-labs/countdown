@@ -25,6 +25,7 @@ jobs:
   deploy:
     name: deploy (${{ inputs.environment }})
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     environment: ${{ inputs.environment }}
     permissions:
       contents: read
@@ -66,7 +67,7 @@ jobs:
           printf '%s\n' "$ORACLE_SSH_TOKEN" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
           printf '%s\n' "$DEPLOY_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          printf 'Host *\n  IdentityFile ~/.ssh/id_deploy\n  IdentitiesOnly yes\n  ControlMaster auto\n  ControlPath ~/.ssh/cm-%%C\n  ControlPersist 10m\n  ServerAliveInterval 15\n' > ~/.ssh/config
+          printf 'Host *\n  IdentityFile ~/.ssh/id_deploy\n  IdentitiesOnly yes\n  ControlMaster auto\n  ControlPath ~/.ssh/cm-%%C\n  ControlPersist 10m\n  ServerAliveInterval 15\n  ServerAliveCountMax 3\n  ConnectTimeout 15\n  BatchMode yes\n' > ~/.ssh/config
           # The Docker CLI talks to the host's daemon through one ssh connection: a background `ssh -L` forwards a local
           # socket to the host's /var/run/docker.sock, and DOCKER_HOST points at the local end for the later steps.
           # With DOCKER_HOST=ssh://, docker compose logs in afresh (`ssh ... docker system dial-stdio`) for its
@@ -74,11 +75,15 @@ jobs:
           # (10:30:100) and then penalised the runner's address (PerSourcePenalties), failing v2.90.0's to v2.94.0's
           # promotions partway through, with the providers half recreated.
           sock="$RUNNER_TEMP/docker.sock"
-          if ssh -fN -o ExitOnForwardFailure=yes -L "$sock:/var/run/docker.sock" -- "$DEPLOY_TARGET" &&
+          # The local socket is the host's Docker daemon: only this user may open it.
+          if (umask 077 && ssh -fN -o ExitOnForwardFailure=yes -L "$sock:/var/run/docker.sock" -- "$DEPLOY_TARGET") &&
             timeout 30 docker -H "unix://$sock" version --format 'Docker {{.Server.Version}} through the tunnel'; then
             echo "DOCKER_HOST=unix://$sock" >> "$GITHUB_ENV"
           else
-            # A host whose sshd won't forward a socket still deploys, the old way.
+            # A host whose sshd won't forward a socket still deploys, the old way. A tunnel that came up but didn't
+            # answer is closed first.
+            pkill -f -- "$sock:/var/run/docker.sock" || true
+            rm -f "$sock"
             echo "::warning::No socket forwarding to the host's Docker daemon: falling back to DOCKER_HOST=ssh://"
             echo "DOCKER_HOST=ssh://$DEPLOY_TARGET" >> "$GITHUB_ENV"
           fi
@@ -105,3 +110,9 @@ jobs:
           # connection, and a smaller burst of logins if Set up SSH had to fall back to DOCKER_HOST=ssh://.
           COMPOSE_PARALLEL_LIMIT: 4
         run: bash renderer/deploy/deploy.sh "$TAG" "$RUNNER_TEMP/secrets"
+      - name: Clean up
+        if: always()
+        run: |
+          pkill -f -- "$RUNNER_TEMP/docker.sock:/var/run/docker.sock" || true
+          ssh -O exit -- "$DEPLOY_TARGET" 2>/dev/null || true
+          rm -rf "$RUNNER_TEMP/docker.sock" "$RUNNER_TEMP/secrets" ~/.ssh/id_deploy
