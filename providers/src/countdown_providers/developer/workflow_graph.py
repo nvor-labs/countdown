@@ -6,6 +6,7 @@ from the run's first minute. A matrix, or a reusable workflow's jobs, is one nod
 """
 
 import itertools
+import math
 import re
 from dataclasses import dataclass
 
@@ -15,6 +16,8 @@ import yaml
 FAILED = {"failure", "timed_out", "startup_failure", "cancelled"}
 EXPRESSION = re.compile(r"\$\{\{\s*(.*?)\s*\}\}")
 MATRIX_KEY = re.compile(r"matrix\.([A-Za-z0-9_-]+)")
+# GitHub runs at most this many jobs a matrix; a file asking for more isn't expanded.
+MAX_MATRIX = 256
 
 
 @dataclass(frozen=True)
@@ -88,6 +91,8 @@ def _combinations(matrix: object) -> list[dict] | None:
     dims = {k: v for k, v in matrix.items() if k not in {"include", "exclude"}}
     include, exclude = matrix.get("include") or [], matrix.get("exclude") or []
     if not all(isinstance(v, list) for v in dims.values()) or not isinstance(include, list):
+        return None
+    if math.prod(len(v) for v in dims.values()) > MAX_MATRIX:
         return None
     base = [dict(zip(dims, values, strict=True)) for values in itertools.product(*dims.values())] if dims else []
     base = [c for c in base if not any(all(c.get(k) == v for k, v in e.items()) for e in exclude)]

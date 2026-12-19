@@ -10,7 +10,13 @@ import pytest
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from countdown_providers import runner as runner_module
-from countdown_providers.config import DEFAULT_REDIS_URL, SYNC_REDIS_TIMEOUT_S, Settings
+from countdown_providers.config import (
+    DEFAULT_REDIS_URL,
+    REDIS_CONNECT_TIMEOUT_S,
+    REDIS_HEALTH_CHECK_S,
+    SYNC_REDIS_TIMEOUT_S,
+    Settings,
+)
 from countdown_providers.runner import PACE_TTL_S, ProviderRunner, next_tick, serve, serve_all
 from countdown_providers.sharding import Shard, shard_of
 from countdown_shared.store import keys
@@ -358,6 +364,16 @@ def test_settings_make_a_client_that_decodes_unless_asked_not_to():
         kwargs = client.connection_pool.connection_kwargs
         assert (kwargs["decode_responses"], kwargs["password"]) == (decodes, "pw")
     assert Settings().redis(decode_responses=False).connection_pool.connection_kwargs["decode_responses"] is False
+
+
+def test_settings_make_a_client_that_times_out_connecting_and_checks_idle_connections():
+    """No socket_timeout: the runner's subscription waits on its socket for as long as no message comes."""
+    kwargs = Settings().redis().connection_pool.connection_kwargs
+
+    assert kwargs["socket_connect_timeout"] == REDIS_CONNECT_TIMEOUT_S
+    assert kwargs["socket_keepalive"] is True
+    assert kwargs["health_check_interval"] == REDIS_HEALTH_CHECK_S
+    assert kwargs.get("socket_timeout") is None
 
 
 def test_settings_make_a_synchronous_client_to_the_same_redis_that_decodes():

@@ -58,6 +58,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# What a device's poll can raise besides a requests error: GitHub answering JSON of a shape the panel doesn't read.
+SHAPE_ERRORS = (ValueError, KeyError, AttributeError, TypeError)
 # Pull requests and builds change slowly, but a release that starts is worth catching soon. A full poll makes about
 # 25 GitHub calls, but through the store's ETag cache only those whose answer changed count against the token's 5,000
 # an hour.
@@ -143,11 +145,15 @@ class DeveloperProvider:
         # Device -> when its token may be used again, after GitHub rate-limited it. Per device, as GitHub's limits are
         # per token.
         self._backoff_until: dict[str, float] = {}
+        # When the last cycle ran: the runner doesn't run one while nothing is subscribed, so a burst left from before
+        # then would never end.
+        self._cycled_at = float("-inf")
 
     @property
     def interval_s(self) -> float:
         """Return BURST_INTERVAL_S while any device shows a release, else IDLE_INTERVAL_S."""
-        return BURST_INTERVAL_S if self._running else IDLE_INTERVAL_S
+        bursting = self._running and self.clock() - self._cycled_at < IDLE_INTERVAL_S
+        return BURST_INTERVAL_S if bursting else IDLE_INTERVAL_S
 
     def output_key(self, item_id: str) -> str:
         """Return `v1:developer:<device id>`, the key this provider writes for the device (itself, see the module)."""
@@ -163,6 +169,7 @@ class DeveloperProvider:
 
         Raises RedisError if the store can't be written, which fails the cycle (the runner logs it).
         """
+        self._cycled_at = self.clock()
         try:
             targets = wanted_devices(self.client.get_json(TARGETS_PATH))
         except InternalApiError as e:
@@ -202,6 +209,10 @@ class DeveloperProvider:
                 )
             else:
                 logger.warning("Developer: GitHub for device %s: %s", want.device_id, error_reason(e))
+            return 0
+        except SHAPE_ERRORS as e:
+            # Not the text, which could quote what GitHub answered.
+            logger.warning("Developer: GitHub's answer for device %s: %s", want.device_id, error_reason(e))
             return 0
         running = release_shown(panel)
         # The cycle that finds the release gone ends the burst: one last render takes it off the screen.

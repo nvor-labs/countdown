@@ -16,6 +16,10 @@ if TYPE_CHECKING:
 
 # Redis runs on the providers' host (deployed by countdown-server), so host networking reaches it here.
 DEFAULT_REDIS_URL = "redis://127.0.0.1:6379/0"
+# Seconds for the runner's client (Settings.redis) to connect, and between checks that an idle connection still works.
+# It has no read timeout: its subscription waits on the socket for as long as no message comes.
+REDIS_CONNECT_TIMEOUT_S = 5
+REDIS_HEALTH_CHECK_S = 30
 # Seconds for a synchronous client (Settings.sync_redis) to connect, and to wait for an answer.
 SYNC_REDIS_TIMEOUT_S = 5
 
@@ -49,12 +53,19 @@ class Settings:
 
         By default it decodes what it reads (ids and keys come back as str, not bytes), as the runner needs;
         `decode_responses=False` makes one that answers a value's own bytes, for a provider that stores a file's (the
-        backgrounds' pictures).
+        backgrounds' pictures). It waits REDIS_CONNECT_TIMEOUT_S to connect, keeps its sockets alive, and checks a
+        connection idle for REDIS_HEALTH_CHECK_S before using it.
         """
+        options: dict[str, Any] = {
+            "decode_responses": decode_responses,
+            "socket_connect_timeout": REDIS_CONNECT_TIMEOUT_S,
+            "socket_keepalive": True,
+            "health_check_interval": REDIS_HEALTH_CHECK_S,
+        }
         # Only pass the password if there is one: password=None would override one in the URL.
         if self.redis_password:
-            return Redis.from_url(self.redis_url, decode_responses=decode_responses, password=self.redis_password)
-        return Redis.from_url(self.redis_url, decode_responses=decode_responses)
+            options["password"] = self.redis_password
+        return Redis.from_url(self.redis_url, **options)
 
     def sync_redis(self) -> SyncRedis:
         """Make a synchronous client to the same Redis, which decodes, as the runner's does, and times out.

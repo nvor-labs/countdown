@@ -14,9 +14,10 @@ from typing import Any
 
 import fakeredis
 import pytest
+import requests
 import responses
 
-from countdown_api import fixtures
+from countdown_api import fixtures, internal
 from countdown_api import keys as store_keys
 from countdown_api.models import PodcastProgress, StoredPodcasts
 from countdown_providers.broker import InternalApiError
@@ -129,32 +130,35 @@ class FakeNrk:
     def __init__(self):
         self.calls: list[tuple[str, ...]] = []
         self.fail: dict[str, Exception] = {}
+        # The session each call was given.
+        self.sessions: list[Any] = []
 
-    def _call(self, name, *args):
+    def _call(self, name, *args, session=None):
         self.calls.append((name, *args))
+        self.sessions.append(session)
         if name in self.fail:
             raise self.fail[name]
 
-    def favourites(self, token, user_id):
-        self._call("favourites", token, user_id)
+    def favourites(self, token, user_id, *, session=None):
+        self._call("favourites", token, user_id, session=session)
         return FAVOURITES
 
-    def podcast(self, podcast_id):
-        self._call("podcast", podcast_id)
+    def podcast(self, podcast_id, *, session=None):
+        self._call("podcast", podcast_id, session=session)
         if podcast_id not in SHOWS:
             msg = "no such show"
             raise client.NotFoundError(msg)
         return catalogue(podcast_id)
 
-    def episodes(self, podcast_id, page_size):
-        self._call("episodes", podcast_id, str(page_size))
+    def episodes(self, podcast_id, page_size, *, session=None):
+        self._call("episodes", podcast_id, str(page_size), session=session)
         if podcast_id not in SHOWS:
             msg = "no such show"
             raise client.NotFoundError(msg)
         return episodes(podcast_id)
 
-    def progresses(self, token, user_id, href):
-        self._call("progresses", token, user_id, href)
+    def progresses(self, token, user_id, href, *, session=None):
+        self._call("progresses", token, user_id, href, session=session)
         return progresses(href.split("/progress/podcast/")[1].split("?", 1)[0])
 
 
@@ -259,12 +263,12 @@ def refuse(monkeypatch, fake, token="stale-token"):
     for name in ("favourites", "progresses"):
         real = getattr(fake, name)
 
-        def refusing(given, *args, real=real, name=name):
+        def refusing(given, *args, real=real, name=name, **kwargs):
             if given == token:
                 refused.append(name)
                 msg = f"NRK refused the {name} (401)"
                 raise client.SessionRefusedError(msg)
-            return real(given, *args)
+            return real(given, *args, **kwargs)
 
         monkeypatch.setattr(client, name, refusing)
     return refused
@@ -528,11 +532,11 @@ def test_a_progress_refusal_renews_too(runner, broker, redis, fake, monkeypatch)
     broker.renewed[OWNER] = TOKEN
     real = fake.progresses
 
-    def refusing(token, user_id, href):
+    def refusing(token, user_id, href, *, session=None):
         if token == "progress-stale":
             msg = "NRK refused the progresses (401)"
             raise client.SessionRefusedError(msg)
-        return real(token, user_id, href)
+        return real(token, user_id, href, session=session)
 
     # The favourites take any token: only the progress refuses the first.
     monkeypatch.setattr(client, "progresses", refusing)
@@ -669,6 +673,19 @@ def test_the_owner_is_escaped_in_the_token_path(runner, broker):
     assert broker.posts()[0][1] == "/internal/providers/nrk/owners/a%2Fb%20c/token"
 
 
+def test_every_call_to_nrk_goes_through_the_providers_one_session(runner, provider, fake):
+    cycle(runner)
+
+    assert fake.sessions
+    assert all(session is provider.session for session in fake.sessions)
+    assert isinstance(provider.session, requests.Session)
+
+
+def test_the_internal_paths_are_the_contracts():
+    assert internal.LIST_NRK_TARGETS.path() == main.TARGETS_PATH
+    assert main.token_path("a/b c") == internal.GET_NRK_TOKEN.path(owner_id="a/b c")
+
+
 # --- main ---------------------------------------------------------------------------------------------------------
 
 
@@ -752,6 +769,17 @@ def test_the_progresses_link_is_read_for_the_person():
 def test_a_progresses_link_elsewhere_is_refused():
     with pytest.raises(client.NrkError):
         client.progresses(TOKEN, NRK_USER, "https://elsewhere.example/steal")
+
+
+@responses.activate
+def test_the_client_uses_the_session_its_given():
+    responses.get(f"{PSAPI}/radio/catalog/podcast/abels_taarn", json=catalogue("abels_taarn"))
+    session = requests.Session()
+    session.headers["X-Test"] = "the session's"
+
+    client.podcast("abels_taarn", session=session)
+
+    assert responses.calls[0].request.headers["X-Test"] == "the session's"
 
 
 @responses.activate

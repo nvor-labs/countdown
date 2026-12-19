@@ -6,7 +6,7 @@ fixtures/binable_oslo.json is Binable's answer for an Oslo address, each kind of
 import asyncio
 import json
 import logging
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import fakeredis
@@ -98,6 +98,25 @@ def test_after_a_429_the_rest_wait_for_the_next_cycle(caplog):
         assert fetch(provider(), [OSLO, OTHER]) == {}
     assert len(responses.calls) == 1
     assert "2 addresses wait" in caplog.text
+
+
+@responses.activate
+def test_after_a_429_the_cycles_later_batches_wait_too(caplog):
+    clock = [NOW]
+    bins = BinsProvider(requests.Session(), "test-key", now=lambda: clock[0])
+    responses.post(BINABLE_URL, status=429)
+    assert fetch(bins, [OSLO]) == {}
+
+    clock[0] = NOW + timedelta(minutes=1)
+    with caplog.at_level(logging.WARNING):
+        assert fetch(bins, [OTHER]) == {}
+    assert len(responses.calls) == 1
+    assert "1 addresses wait" in caplog.text
+
+    # The next cycle asks again.
+    responses.post(BINABLE_URL, json=ANSWER)
+    clock[0] = NOW + timedelta(seconds=bins.interval_s)
+    assert list(fetch(bins, [OTHER])) == [OTHER]
 
 
 @responses.activate

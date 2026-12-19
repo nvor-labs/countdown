@@ -70,6 +70,10 @@ class GlowmarktAccount:
         self.token: str | None = None
         self.resource_id: str | None = None
 
+    def close(self) -> None:
+        """Release the account's HTTP connections."""
+        self.session.close()
+
     def _authenticate(self) -> str:
         response = self.session.post(
             f"{BASE_URL}/auth",

@@ -81,11 +81,12 @@ def copilot_premium_requests(token: str, login: str) -> int | None:
     It only says for a plan the owner pays for themselves, and only to a token with the Plan permission. Raises
     requests.HTTPError if GitHub is rate-limiting the token (which isn't GitHub not saying).
     """
-    response = _session(token).get(
-        f"{API_URL}/users/{login}/settings/billing/premium_request/usage",
-        params={"product": "Copilot"},
-        timeout=TIMEOUT,
-    )
+    with _session(token) as session:
+        response = session.get(
+            f"{API_URL}/users/{login}/settings/billing/premium_request/usage",
+            params={"product": "Copilot"},
+            timeout=TIMEOUT,
+        )
     if not response.ok:
         _raise_if_rate_limited(response)
         return None
@@ -173,7 +174,7 @@ def _releases(api: Api, repos: list[dict]) -> list[dict]:
         except requests.RequestException as e:
             if rate_limit_wait(e) is not None:
                 raise
-            logger.warning("Couldn't read %s's release: %s", repo["full_name"], error_reason(e))
+            logger.warning("Couldn't read a repo's release: %s", error_reason(e))
             continue
         if release is not None:
             found.append(release)
@@ -225,7 +226,7 @@ def _workflow_jobs(api: Api, repo: dict, run: dict) -> list[workflow_graph.Workf
     except (requests.RequestException, ValueError) as e:
         if rate_limit_wait(e) is not None:
             raise
-        logger.warning("Couldn't read %s's %s: %s", repo["full_name"], path, error_reason(e))
+        logger.warning("Couldn't read a repo's release workflow: %s", error_reason(e))
         return []
 
 

@@ -285,6 +285,21 @@ def test_the_static_gtfs_is_loaded_again_a_day_later_and_the_last_kept_if_that_f
     assert sum(call.request.url == STATIC_GTFS_URL for call in mta.calls) == 2
 
 
+def test_a_corrupt_static_gtfs_keeps_the_last(mta, caplog):
+    answer_feeds(mta)
+    clock = Clock()
+    provider = MtaSubwayProvider(requests.Session(), now=clock)
+    fetch(provider, ["MTA:127"])
+
+    clock.now += STATIC_EVERY
+    mta.replace(responses.GET, STATIC_GTFS_URL, body=b"not a zip")
+    with caplog.at_level("WARNING", logger="countdown_providers.mta.main"):
+        stored = fetch(provider, ["MTA:127"])["MTA:127"]
+
+    assert stored.name == "Times Sq-42 St"
+    assert caplog.messages == ["Couldn't load the MTA's static GTFS again; keeping the last: BadZipFile"]
+
+
 def test_without_the_station_list_the_directions_are_north_and_south(mta):
     answer_feeds(mta)
     mta.replace(responses.GET, STATIONS_URL, status=500)
