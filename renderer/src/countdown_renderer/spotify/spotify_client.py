@@ -9,7 +9,6 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
-from pydantic import ValidationError
 from redis.exceptions import RedisError
 
 from countdown_renderer import rotation
@@ -148,7 +147,7 @@ class SpotifyClient(AbstractClient[MusicSettings]):
             return self._idle_visit() is None
         except NoStoredMusicError:
             return True
-        except ValidationError:
+        except ValueError:  # pydantic's ValidationError: a value that isn't the model
             return False
 
     def _idle_visit(self) -> Panel | None:
@@ -243,8 +242,8 @@ class SpotifyClient(AbstractClient[MusicSettings]):
     def _read_store[S: (StoredPlayer, StoredTop)](self, model: type[S], key: Callable[[str], str]) -> S:
         """Read this device's `key` as `model`.
 
-        Raises NoStoredMusicError if the key isn't there, RedisError if Redis can't be asked, and ValidationError if
-        what's there isn't a `model`.
+        Raises NoStoredMusicError if the key isn't there, RedisError if Redis can't be asked, and pydantic's
+        ValidationError if what's there isn't a `model`.
         """
         name = key(self.device_id)
         if name not in self._read:
