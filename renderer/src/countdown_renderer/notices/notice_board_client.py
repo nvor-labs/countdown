@@ -17,6 +17,7 @@ from countdown_renderer.notices.norway import NorwegianHolidaySource, StoredMetA
 from countdown_renderer.notices.notice_board_panel import NoticeBoardPanel
 from countdown_renderer.notices.parcels import StoredParcelsSource
 from countdown_renderer.notices.tfl import StoredTflRoadSource
+from countdown_shared.core.log_format import error_reason, without_text
 from countdown_shared.i18n import N_, local_zone
 from countdown_shared.store import keys, reader
 from countdown_shared.store.location import StoredLocation
@@ -190,7 +191,7 @@ class NoticeBoardClient(AbstractClient[NoticeBoardSettings]):
                 expired.add(source)
             except Exception as e:
                 # A bug, or a provider on another version: it adds nothing either, and the others carry on regardless.
-                logger.warning("%s: %s", source.name, e, exc_info=True)
+                logger.warning("%s: %s", source.name, error_reason(e), exc_info=without_text(e))
         return answers, expired
 
     @override

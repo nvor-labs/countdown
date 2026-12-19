@@ -4,6 +4,8 @@ A stop is found inside the tree TfL answers for it. For a big interchange that t
 none of them may fail the lookup of the one that's wanted.
 """
 
+from datetime import datetime
+
 import pytest
 import requests
 import responses
@@ -80,7 +82,8 @@ def test_a_tube_station_is_found_inside_an_interchange_with_modes_and_places_of_
     assert isinstance(stop, MetroStopPoint)
     assert stop.common_name == "Heathrow Terminals 2 & 3 Underground Station"
     assert [line.id for line in stop.lines] == ["piccadilly"]
-    assert tfl.calls[0].request.params == {"app_key": "app-key"}
+    assert tfl.calls[0].request.headers["app_key"] == "app-key"
+    assert "app-key" not in tfl.calls[0].request.url
 
 
 def test_a_bus_stop_is_found_with_or_without_a_letter(tfl):
@@ -111,3 +114,37 @@ def test_tfl_failing_still_raises(tfl):
 
     with pytest.raises(requests.HTTPError):
         TflSource(requests.Session()).resolve(HEATHROW)
+
+
+def test_no_app_key_sends_no_app_key_header(tfl):
+    tfl.get(f"{TFL_URL}/StopPoint/{HEATHROW}", json=INTERCHANGE)
+
+    TflSource(requests.Session()).resolve(HEATHROW)
+
+    assert "app_key" not in tfl.calls[0].request.headers
+
+
+def test_ids_are_quoted_as_path_segments_and_joined_with_commas(tfl):
+    tfl.get(f"{TFL_URL}/Line/a%2Fb,c%3Fd/Status", json=[])
+    tfl.get(f"{TFL_URL}/StopPoint/..%2FRoad/Disruption", json=[])
+    tfl.get(f"{TFL_URL}/StopPoint/{HEATHROW}%2Fx", json=INTERCHANGE)
+
+    source = TflSource(requests.Session())
+
+    assert source.line_status(["a/b", "c?d"]) == []
+    assert source.stop_disruptions("../Road") == []
+    assert source.resolve(f"{HEATHROW}/x") is None
+
+
+def test_arrivals_timetables_and_status_ahead_are_asked_at_their_quoted_paths(tfl):
+    start, end = datetime(2026, 12, 19, 5, 0), datetime(2026, 12, 20, 5, 0)  # noqa: DTZ001 -- TfL's London time
+    tfl.get(f"{TFL_URL}/StopPoint/{HEATHROW}/Arrivals", json=[])
+    tfl.get(f"{TFL_URL}/Line/piccadilly/Timetable/{HEATHROW}?direction=inbound", json={"lineId": "piccadilly"})
+    tfl.get(f"{TFL_URL}/Line/a%2Fb,c/Status/2026-12-19T05:00:00/to/2026-12-20T05:00:00", json=[])
+    source = TflSource(requests.Session(), "app-key")
+    stop = MetroStopPoint.model_validate(INTERCHANGE["children"][1])
+
+    assert source.arrivals(stop) == []
+    assert source.timetable("piccadilly", HEATHROW, "inbound").line_id == "piccadilly"
+    assert source.line_status_between(["a/b", "c"], start, end) == []
+    assert all(call.request.headers["app_key"] == "app-key" for call in tfl.calls)

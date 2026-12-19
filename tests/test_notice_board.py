@@ -362,14 +362,16 @@ def test_board_leaves_out_a_source_whose_key_has_expired(clock, caplog):
 
 def test_board_leaves_out_a_source_that_fails_and_keeps_none_of_its_notices(clock, caplog):
     delay = Notice("TfL", Severity.INFO, "Victoria: Minor Delays")
-    broken = FakeSource("tfl", [delay], ValueError("a provider on another version"))
+    broken = FakeSource("tfl", [delay], ValueError("input_value='SE17 3LL'"))
     client = board_with(broken, FakeSource("met", []))
 
     update(client)
     with caplog.at_level("WARNING", logger=board_module.__name__):
         assert update(client).notices == []
 
+    assert caplog.messages[0] == "tfl: ValueError"
     assert caplog.records[0].exc_info  # unexpected: with its traceback
+    assert "SE17" not in caplog.text
 
 
 def test_board_shows_what_the_sources_still_there_say_when_another_has_expired(clock):

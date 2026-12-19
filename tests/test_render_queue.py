@@ -257,6 +257,24 @@ def test_the_lease_lapses_so_a_worker_that_died_mid_render_frees_its_screen(pool
     assert pooled.get(keys.render_lease(DEVICE)) == recovered.token
 
 
+def test_a_worker_whose_lease_lapsed_leaves_the_new_renders_follow_up(pooled, monkeypatch):
+    monkeypatch.setattr(render_queue, "LEASE_TTL_MS", 150)
+    render_queue.enqueue(pooled, DEVICE)
+    late = render_queue.claim(pooled, _pop(pooled))
+    time.sleep(0.3)
+    render_queue.enqueue(pooled, DEVICE)
+    current = render_queue.claim(pooled, _pop(pooled))
+    render_queue.enqueue(pooled, DEVICE)
+    assert render_queue.claim(pooled, _pop(pooled)).claim is Claim.AGAIN
+
+    assert render_queue.release(pooled, DEVICE, late.token) is False
+
+    assert pooled.get(keys.render_lease(DEVICE)) == current.token
+    assert pooled.exists(keys.render_again(DEVICE))
+    assert render_queue.queued(pooled) == 0
+    assert render_queue.release(pooled, DEVICE, current.token) is True
+
+
 def test_the_queued_flag_lapses_so_a_worker_that_died_after_the_pop_frees_its_screen(pooled, monkeypatch):
     monkeypatch.setattr(render_queue, "QUEUED_TTL_MS", 150)
     render_queue.enqueue(pooled, DEVICE)
