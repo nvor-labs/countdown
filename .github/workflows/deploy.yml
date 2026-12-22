@@ -1,7 +1,7 @@
 name: Deploy
 
 # One environment's deploy of the providers and the render pool (renderer/deploy/docker-compose.*.yml), pinned
-# to one release's images. release.yml calls it for dev, promote.yml for production. It runs entirely here: the
+# to one release's images. promote.yml calls it for production; dev runs on a cluster (release.yml). It runs entirely here: the
 # runner drives the Docker host's daemon through one ssh connection (DOCKER_HOST, set in Set up SSH), so the host needs
 # nothing installed but Docker.
 on:

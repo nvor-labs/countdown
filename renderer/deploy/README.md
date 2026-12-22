@@ -1,5 +1,9 @@
 # Running the render pool and providers with Docker
 
+This is how production runs them. Dev runs them on the home server's k3s cluster, from
+[cluster](https://github.com/nvor-labs/cluster)'s `countdown/`: a change to the services, their settings or their secrets
+here has to be made there too.
+
 Two compose projects: `docker-compose.renderer.yml` (project
 `renderer`) runs the render pool (`worker-1`, `worker-2`, `ticker`) and `docker-compose.providers.yml` (project
 `providers`) one service per provider. Containers are named `<project>-<service>-1`, for example `renderer-ticker-1` and
@@ -39,7 +43,8 @@ files are that release's.
 
 There are two environments, each its own host with its own countdown-server and Redis:
 
-- **dev**: `release.yml` calls the deploy after it has built and published a release, with no approval.
+- **dev**: not deployed here. `release.yml` moves the versions in [cluster](https://github.com/nvor-labs/cluster) once it
+  has published a release, with no approval, and Argo CD rolls them out.
 - **prod**: only `promote.yml` (Actions > Promote > Run workflow, input `tag`) deploys there. It needs a tag that is
   on `main` and deployed to dev, waits for a reviewer of the `approve-prod` environment, and runs the same deploy.
 
@@ -47,13 +52,12 @@ Services only dev runs go in the compose profile `dev` (none at the moment):
 `deploy.yml` passes the environment's name as `COUNTDOWN_ENVIRONMENT`, and `deploy.sh` turns the profile on only when
 that is `dev`. Nothing to set up: production's deploy, and one run by hand without it, never starts them.
 
-To roll back, promote an older tag. To redeploy a release to dev, re-run its deploy job from the Actions tab.
+To roll back, promote an older tag. On dev, revert the pull request in cluster that moved the versions.
 
 Set up once in the repo's settings (see also the [README](../../../README.md#one-time-github-setup)):
 
-- dev runs on the home server, which is reachable over Tailscale only: its environment also has the variables
-  `TAILSCALE_CLIENT_ID` and `TAILSCALE_AUDIENCE` (a federated identity: GitHub's OIDC token, no secret), and the deploy joins the tailnet (`tag:ci`) before it
-  connects. Production has neither and connects directly.
+- The secret `COUNTDOWN_API_BUMP_TOKEN` also has to reach [cluster](https://github.com/nvor-labs/cluster) (Contents and Pull
+  requests, read and write), for dev.
 - Environments `dev` and `prod` (restricted to `main` and `v*` tags), no reviewers on either, and
   `approve-prod` with the required reviewers.
 - In each of `dev` and `prod`, secrets `DEPLOY_USER`, `DEPLOY_HOST`, `ORACLE_SSH_TOKEN` (the private key) and

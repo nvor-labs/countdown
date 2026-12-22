@@ -261,19 +261,18 @@ jobs:
           fi
 
   deploy:
-    # Brings up the providers and the render pool (renderer/deploy/docker-compose.*.yml) on the dev/QA host,
-    # pinned to this release's images. No approval: starting the release is the decision. A release never touches
+    # Dev runs on the home server's k3s cluster: this moves the versions in nvor-labs/cluster, whose Argo CD rolls them
+    # out, and ends once that's merged. No approval: starting the release is the decision. A release never touches
     # production: promote.yml deploys a tag there. It needs the images only, not the GitHub release (the wheels), so it
     # doesn't wait for that job; promote.yml still refuses a tag without one.
     name: deploy (dev)
     needs: publish-image
-    uses: ./.github/workflows/deploy.yml
-    # The deploy job asks for id-token: write, to log in to OpenBao and join the tailnet with GitHub's OIDC token, so its caller grants it too.
-    permissions:
-      contents: read
-      id-token: write
+    uses: nvor-labs/cluster/.github/workflows/bump.yml@206c704fc886281100290c2cc7cacaa05339fd1e
     with:
-      environment: dev
+      app: countdown
+      images: ghcr.io/nvor-labs/countdown-renderer ghcr.io/nvor-labs/countdown-providers ghcr.io/nvor-labs/countdown-provider-bikes
       tag: ${{ github.ref_name }}
-    # The dev environment's secrets (the host's) reach the deploy through this.
-    secrets: inherit
+      environment: dev
+    # A PAT that may push to nvor-labs/cluster too.
+    secrets:
+      token: ${{ secrets.COUNTDOWN_API_BUMP_TOKEN }}
