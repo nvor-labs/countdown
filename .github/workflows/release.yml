@@ -261,13 +261,13 @@ jobs:
           fi
 
   deploy:
-    # Dev runs on the home server's k3s cluster: this moves the versions in nvor-labs/cluster, whose Argo CD rolls them
-    # out, and ends once that's merged. No approval: starting the release is the decision. A release never touches
+    # Dev runs on the home server's k3s cluster: this opens a pull request in nvor-labs/cluster that moves the versions,
+    # and Argo CD rolls them out once someone merges it. A release never touches
     # production: promote.yml deploys a tag there. It needs the images only, not the GitHub release (the wheels), so it
     # doesn't wait for that job; promote.yml still refuses a tag without one.
     name: deploy (dev)
     needs: publish-image
-    uses: nvor-labs/cluster/.github/workflows/bump.yml@206c704fc886281100290c2cc7cacaa05339fd1e
+    uses: nvor-labs/cluster/.github/workflows/bump.yml@ba9ab374d9d5e52395d70aaf9799d1a0a97ee248
     with:
       app: countdown
       images: ghcr.io/nvor-labs/countdown-renderer ghcr.io/nvor-labs/countdown-providers ghcr.io/nvor-labs/countdown-provider-bikes

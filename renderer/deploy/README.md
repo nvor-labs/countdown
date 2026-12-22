@@ -43,8 +43,8 @@ files are that release's.
 
 There are two environments, each its own host with its own countdown-server and Redis:
 
-- **dev**: not deployed here. `release.yml` moves the versions in [cluster](https://github.com/nvor-labs/cluster) once it
-  has published a release, with no approval, and Argo CD rolls them out.
+- **dev**: not deployed here. `release.yml` opens a pull request in [cluster](https://github.com/nvor-labs/cluster) once it
+  has published a release, and Argo CD rolls it out when that's merged.
 - **prod**: only `promote.yml` (Actions > Promote > Run workflow, input `tag`) deploys there. It needs a tag that is
   on `main` and deployed to dev, waits for a reviewer of the `approve-prod` environment, and runs the same deploy.
 
