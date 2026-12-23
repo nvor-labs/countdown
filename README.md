@@ -29,7 +29,8 @@ The snapshot tests compare images exactly, so they run in a container (see [Visu
   [its README](providers/README.md). `providers/bikes/` is the one in Go, a module of its own outside the workspace.
 - `api/`: the [countdown-api](https://github.com/nvor-labs/countdown-api#readme) submodule, the store contract.
 
-Running them is in [`renderer/deploy/`](renderer/deploy/).
+They run on k3s, from [cluster](https://github.com/nvor-labs/cluster): see [Releasing and promoting](#releasing-and-promoting).
+[`renderer/deploy/`](renderer/deploy/) is the Docker Compose setup production ran on before.
 
 ## How it works
 
@@ -163,6 +164,12 @@ a public host) running [countdown-server](https://github.com/nvor-labs/countdown
 the Redis this repository's render pool and providers use) and this repository's containers: **dev** and
 **prod**. A tag is built once and the same tag is promoted.
 
+Each host runs them on a k3s cluster of its own, which Argo CD keeps as
+[cluster](https://github.com/nvor-labs/cluster)'s `main` says: dev's from `countdown/` there, production's from `prod/`.
+So a change to how a provider or renderer runs (its settings, secrets or limits) has to be made in cluster. The compose
+files in [`renderer/deploy/`](renderer/deploy/) remain so production can be rolled back to Docker, but they are no
+longer how production is deployed.
+
 - **Release** (dev, no approval): push a `v*` tag on a commit that's on `main`.
   `.github/workflows/release.yml` builds the wheels and images, creates the GitHub release and moves dev to it: a pull request in
   [cluster](https://github.com/nvor-labs/cluster), which deploys it once you merge it. Only promote a release once it's merged there. A release never
@@ -170,12 +177,19 @@ the Redis this repository's render pool and providers use) and this repository's
   `pyproject.toml` is a placeholder.
 - **Promote** (production): once a release has been tried on dev, run Actions > Promote > Run workflow with its tag
   (`vX.Y.Z`). `.github/workflows/promote.yml` checks that the tag's commit is on `main` and that the tag has a successful
-  dev deployment, waits for a reviewer of the `approve-prod` environment, deploys the same tag's images to
-  production. One promotion runs at a time.
+  dev deployment, waits for a reviewer of the `approve-prod` environment, and opens a pull request in cluster that moves
+  production's versions (`prod/countdown/kustomization.yaml`) to the same tag's images. Merging it is the deploy: Argo CD
+  on production's cluster rolls it out. One promotion runs at a time.
 - **Roll back** by promoting an older tag the same way (a tag that was in production before passes the check too).
-  The deploy takes the compose files from that tag.
+  It moves the versions back and nothing else: how they run is what cluster's `main` says.
 
 ### One-time GitHub setup
+
+A release and a promotion use the environments below (`dev` and `prod` record the deployment, `approve-prod` asks its
+reviewers) and the secret `COUNTDOWN_API_BUMP_TOKEN`, which has to reach cluster too (Contents and Pull requests, read
+and write). The environments' secrets and variables, and what is said below about the deploy, are the Compose deploy's
+(`.github/workflows/deploy.yml`). No workflow calls it now, and they stay for a rollback to Docker. On the clusters
+the settings are in cluster's manifests, and External Secrets reads the same paths in OpenBao.
 
 Settings > Environments:
 

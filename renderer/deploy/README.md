@@ -1,8 +1,10 @@
 # Running the render pool and providers with Docker
 
-This is how production runs them. Dev runs them on the home server's k3s cluster, from
-[cluster](https://github.com/nvor-labs/cluster)'s `countdown/`: a change to the services, their settings or their secrets
-here has to be made there too.
+This is how production ran them. It is no longer how production is deployed, and it remains so production can be
+rolled back to Docker. Production runs them on a k3s cluster of its own, from
+[cluster](https://github.com/nvor-labs/cluster)'s `prod/`, as dev runs them on the home server's cluster from its
+`countdown/`. A change to how a provider or renderer runs (its settings, secrets or limits) has to be made there: one
+made only here reaches neither.
 
 Two compose projects: `docker-compose.renderer.yml` (project
 `renderer`) runs the render pool (`worker-1`, `worker-2`, `ticker`) and `docker-compose.providers.yml` (project
@@ -39,25 +41,29 @@ turn with `--wait` (first taking down the old `countdown-renderers` project, whi
 leftover `renderer-<slug>` containers (label `countdown.managed=1`) and their `-data` and `-key` volumes. It then removes
 older tags of the images, keeping the running one and the newest other (to roll back to), and prunes dangling
 layers, so the host's disk doesn't fill with every release's images. It checks out the tag it deploys, so the compose
-files are that release's.
+files are that release's. No workflow calls it now that neither environment is deployed this way: to roll production
+back to Docker, `promote.yml`'s `deploy` job has to call it again.
 
 There are two environments, each its own host with its own countdown-server and Redis:
 
 - **dev**: not deployed here. `release.yml` opens a pull request in [cluster](https://github.com/nvor-labs/cluster) once it
   has published a release, and Argo CD rolls it out when that's merged.
-- **prod**: only `promote.yml` (Actions > Promote > Run workflow, input `tag`) deploys there. It needs a tag that is
-  on `main` and deployed to dev, waits for a reviewer of the `approve-prod` environment, and runs the same deploy.
+- **prod**: not deployed here either. Only `promote.yml` (Actions > Promote > Run workflow, input `tag`) puts a release
+  there. It needs a tag that is on `main` and deployed to dev, waits for a reviewer of the `approve-prod` environment,
+  and opens a pull request in cluster that moves the versions in `prod/countdown/kustomization.yaml`. Merging it is the
+  deploy: Argo CD on production's cluster rolls it out.
 
 Services only dev runs go in the compose profile `dev` (none at the moment):
 `deploy.yml` passes the environment's name as `COUNTDOWN_ENVIRONMENT`, and `deploy.sh` turns the profile on only when
 that is `dev`. Nothing to set up: production's deploy, and one run by hand without it, never starts them.
 
-To roll back, promote an older tag. On dev, revert the pull request in cluster that moved the versions.
+To roll back, promote an older tag the same way: it opens a pull request that moves the versions back. On dev, revert
+the pull request in cluster that moved the versions.
 
 Set up once in the repo's settings (see also the [README](../../../README.md#one-time-github-setup)):
 
 - The secret `COUNTDOWN_API_BUMP_TOKEN` also has to reach [cluster](https://github.com/nvor-labs/cluster) (Contents and Pull
-  requests, read and write), for dev.
+  requests, read and write), for dev's releases and production's promotions.
 - Environments `dev` and `prod` (restricted to `main` and `v*` tags), no reviewers on either, and
   `approve-prod` with the required reviewers.
 - In each of `dev` and `prod`, secrets `DEPLOY_USER`, `DEPLOY_HOST`, `ORACLE_SSH_TOKEN` (the private key) and

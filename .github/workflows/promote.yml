@@ -3,10 +3,12 @@ name: Promote
 # Shown on the GitHub dashboard among the running releases.
 # dashboard: release
 
-# Deploys a release that has been through dev to production (the "Run workflow" button: Actions > Promote). A
+# Puts a release that has been through dev on production (the "Run workflow" button: Actions > Promote). Production
+# runs on a k3s cluster of its own, from nvor-labs/cluster's prod/, so this opens a pull request there that moves
+# production's versions to the tag. A person merges it, and Argo CD on production's cluster then rolls it out. A
 # release never touches production; this is the only way a tag gets there. To roll back, promote an older tag.
 #
-# check (the tag is on main and was deployed) -> approve (a reviewer of approve-prod) -> deploy (prod).
+# check (the tag is on main and was deployed) -> approve (a reviewer of approve-prod) -> deploy (the pull request).
 on:
   workflow_dispatch:
     inputs:
@@ -45,7 +47,7 @@ jobs:
       - name: Check the tag was released and deployed
         run: |
           set -euo pipefail
-          # The deploy runs this run's deploy.yml, so only main's.
+          # The deploy is this run's promote.yml, with the bump.yml it pins, so only main's.
           [ "$GITHUB_REF" = refs/heads/main ] || { echo "Promote from main, not $GITHUB_REF" >&2; exit 1; }
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Not a release tag (vX.Y.Z): $TAG" >&2; exit 1; }
           git rev-parse --verify --quiet "refs/tags/$TAG" > /dev/null || { echo "No tag $TAG" >&2; exit 1; }
@@ -102,14 +104,20 @@ jobs:
       - run: echo "Approved"
 
   deploy:
+    # This opens a pull request in nvor-labs/cluster that moves production's versions to the tag
+    # (prod/countdown/kustomization.yaml, on a branch of its own, so it never takes over one waiting for dev). Argo CD
+    # on production's cluster rolls them out once someone merges it. So this job passing means the pull request is
+    # open, not that production has changed. A later promotion takes over a pull request that is still waiting, and
+    # promoting the tag production is on already opens none.
     name: deploy (prod)
     needs: [check, approve]
-    uses: ./.github/workflows/deploy.yml
-    # The deploy job (below) asks for id-token: write, to log in to OpenBao and join the tailnet with GitHub's OIDC token, so its caller grants it too.
-    permissions:
-      contents: read
-      id-token: write
+    uses: nvor-labs/cluster/.github/workflows/bump.yml@4752a7cf6d5e3f3b60c6f0ebc6e674ad0a78e5f3
     with:
-      environment: prod
+      app: countdown
+      cluster: prod
+      images: ghcr.io/nvor-labs/countdown-renderer ghcr.io/nvor-labs/countdown-providers ghcr.io/nvor-labs/countdown-provider-bikes
       tag: ${{ inputs.tag }}
-    secrets: inherit
+      environment: prod
+    # A PAT that may push to nvor-labs/cluster too.
+    secrets:
+      token: ${{ secrets.COUNTDOWN_API_BUMP_TOKEN }}
