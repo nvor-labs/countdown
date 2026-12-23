@@ -185,9 +185,10 @@ broker serves `/internal/*` alone on its port 5001, which compose names as `http
   `has_token` says so, for its `main()` to warn at start. It must still start (the image's smoke test runs every
   service with an empty `INTERNAL_API_TOKEN`), so don't exit.
 
-In production such a provider's service lists `internal.env` (`INTERNAL_API_TOKEN`, from OpenBao's
-`countdown/<environment>/internal#api_token`, the same as the broker's) as an `env_file`, beside `redis.env`. The
-deploy fetches it whether or not a service lists it; see [the deploy](../renderer/deploy/README.md#the-brokers-internal-api).
+In production such a provider's Deployment in [cluster](https://github.com/nvor-labs/cluster) reads the Secret `internal`
+(`INTERNAL_API_TOKEN`, from OpenBao's `countdown/<environment>/internal#api_token`, the same as the broker's). In the
+compose files, kept for a rollback to Docker, its service lists `internal.env` as an `env_file`, beside `redis.env`; see
+[the deploy](../renderer/deploy/README.md#the-brokers-internal-api).
 
 ## The broker's providers
 
@@ -215,7 +216,9 @@ fetches it. Changing `SHARD_COUNT` moves most ids, which is harmless.
    sets `fixed_ids` instead (`bank_holidays/main.py`).
 3. Give it a `main()` that calls `asyncio.run(serve(provider, Settings.from_env()))`, and add it to
    `[project.scripts]` in `pyproject.toml` as `countdown-provider-<name>`.
-4. Add a `<name>` service, with a `provider-<name>` logging tag, to `../renderer/deploy/docker-compose.providers.yml` like the others.
+4. Add a `<name>` service, with a `provider-<name>` logging tag, to `../renderer/deploy/docker-compose.providers.yml` like the others
+   (the image's smoke test runs it from there), and a `provider-<name>` Deployment to
+   [cluster](https://github.com/nvor-labs/cluster)'s `countdown/providers.yaml`, which is what runs it on dev and in production.
 5. Test it with its API mocked; `tests/test_provider_runner.py` covers the loop.
 
 `weather/main.py` is the smallest complete example.
@@ -235,17 +238,20 @@ docker build -f providers/bikes/Dockerfile -t countdown-provider-bikes:dev .   #
 
 ## In production
 
-The providers are services in [`../renderer/deploy/docker-compose.providers.yml`](../renderer/deploy/docker-compose.providers.yml), so every
-deploy starts and upgrades them, and `--wait` fails the deploy if one won't stay up. They need
-countdown-server's Redis (`redis:6379` on the Docker network `countdown_internal`), `REDIS_PASSWORD` and `TFL_APP_KEY` from the repo's secrets, and the broker
-writing subscriptions (including `v1:sub:postcode`). Those that ask the broker's internal API need it on
-`countdown-server:5001` too, and `INTERNAL_API_TOKEN` (`internal.env`). A provider fetches as it starts, so its keys appear within
-seconds. To check, on the host:
+The providers run on production's own k3s cluster, as they do on dev's: each is a Deployment `provider-<name>` in the
+namespace `countdown`, from [cluster](https://github.com/nvor-labs/cluster)'s `countdown/providers.yaml`, at the version in
+`prod/countdown/kustomization.yaml`. Argo CD starts and upgrades them when a pull request that moves the version is
+merged there. [`../renderer/deploy/docker-compose.providers.yml`](../renderer/deploy/docker-compose.providers.yml)
+remains for a rollback to Docker, but it is no longer how production runs them. They need Redis (`redis:6379` in the
+namespace), `REDIS_PASSWORD` and `TFL_APP_KEY` (the Secrets `redis` and `tfl`, from OpenBao), and the broker writing
+subscriptions (including `v1:sub:postcode`). Those that ask the broker's internal API need it on
+`countdown-server:5001` too, and `INTERNAL_API_TOKEN` (the Secret `internal`). A provider fetches as it starts, so its
+keys appear within seconds. To check, on the cluster:
 
 ```sh
-docker logs --tail 20 providers-floods-1
-docker exec redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -h 127.0.0.1 --scan --pattern "v1:notices:floods*"'
-docker exec redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -h 127.0.0.1 SMEMBERS v1:sub:postcode'
+kubectl -n countdown logs --tail 20 deploy/provider-floods
+kubectl -n countdown exec deploy/redis -- sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -h 127.0.0.1 --scan --pattern "v1:notices:floods*"'
+kubectl -n countdown exec deploy/redis -- sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -h 127.0.0.1 SMEMBERS v1:sub:postcode'
 ```
 
 There should be one key per subscribed id (a UK postcode for floods). None means the provider isn't running (its log
