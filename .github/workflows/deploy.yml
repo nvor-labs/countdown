@@ -92,7 +92,7 @@ jobs:
       # repository and the job's environment (cloud-stack's openbao/roles.json), so dev's role can't read production's
       # paths. Only the host's values live in GitHub.
       - name: Fetch the secrets from OpenBao
-        uses: nvorkinn/.github/actions/openbao-secrets@c249fc7ef40f98fef1291c210799b97d05319287 # v1.13.0
+        uses: nvorkinn/.github/actions/openbao-secrets@0f7e38983e43f7726c96bee7d04065eb5fa666d9 # v1.14.0
         with:
           map: renderer/deploy/secrets-map.json
           target: ${{ inputs.environment }}
