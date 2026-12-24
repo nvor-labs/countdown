@@ -301,17 +301,6 @@ def test_an_ordinary_day_is_kept():
     assert asked_of_311() == [calendar_url(wednesday)]
 
 
-def christmas_days_with_311_answering(answer: dict) -> None:
-    """Check that six New York addresses keep every day, each day asked about once, when 311 answers `answer`."""
-    responses.post(BINABLE_URL, json=CHRISTMAS_ANSWER)
-    responses.get(calendar_url(CHRISTMAS_DAY), **answer)
-    responses.get(calendar_url(BOXING_DAY), **answer)
-    results = fetch(provider(now=CHRISTMAS_EVE), [NEW_YORK, *MORE_OF_NEW_YORK])
-    assert len(results) == 6
-    assert all(stored.collections == CHRISTMAS_DAYS for stored in results.values())
-    assert asked_of_311() == [calendar_url(CHRISTMAS_DAY), calendar_url(BOXING_DAY)]
-
-
 @responses.activate
 def test_the_days_311_is_asked_about_are_new_yorks_today_and_the_next_three():
     # Ten in the evening of the 21st in New York, and already the 22nd in UTC.
@@ -324,6 +313,17 @@ def test_the_days_311_is_asked_about_are_new_yorks_today_and_the_next_three():
     stored = fetch(provider(now=late), [NEW_YORK])[NEW_YORK]
     assert asked_of_311() == [calendar_url(day) for day in days[:2]]
     assert stored.collections == [BinCollection(fraction="paper", dates=days)]
+
+
+def christmas_days_with_311_answering(answer: dict) -> None:
+    """Check that six New York addresses keep every day, each day asked about once, when 311 answers `answer`."""
+    responses.post(BINABLE_URL, json=CHRISTMAS_ANSWER)
+    responses.get(calendar_url(CHRISTMAS_DAY), **answer)
+    responses.get(calendar_url(BOXING_DAY), **answer)
+    results = fetch(provider(now=CHRISTMAS_EVE), [NEW_YORK, *MORE_OF_NEW_YORK])
+    assert len(results) == 6
+    assert all(stored.collections == CHRISTMAS_DAYS for stored in results.values())
+    assert asked_of_311() == [calendar_url(CHRISTMAS_DAY), calendar_url(BOXING_DAY)]
 
 
 @pytest.mark.parametrize(
