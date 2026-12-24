@@ -64,14 +64,14 @@ def section_for(name: str, config: EpaperConfig) -> object:
         return DeparturesSettings.from_config(config)
     if name == ClientClasses.NOTICE_BOARD.api_name:
         board = config.notice_board
-        # Only a Norwegian board's: Binable's calendars are asked for in Norway.
-        norwegian_address = board.address if board.country == "NO" else None
+        # A Norwegian or British board's: e-paper draws no notices about a US place.
+        address = board.address if board.country in ("NO", "GB") else None
         return NoticeBoardSettings(
             postcode=board.postcode,
             country=board.country,
             style=panel_style(config),
             parcels=config.parcels.enabled,
-            address=address_member(norwegian_address, board.postcode) if norwegian_address and board.postcode else None,
+            address=address_member(address, board.postcode) if address and board.postcode else None,
         )
     if name == ClientClasses.SPOTIFY.api_name:
         return MusicSettings.from_config(config)

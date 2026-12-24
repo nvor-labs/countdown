@@ -52,7 +52,10 @@ fails the render. One broken API never takes the others down.
 
 **Notice board** (`notice_board_client.py`, `notices/`). Reads TfL line and station status, Met Office warnings,
 Environment Agency flood warnings, TfL road incidents, bank holidays and clock changes from the store, plus Entur
-disruptions and, for a Norwegian postcode, MET Norway's warnings. With `parcels.enabled` it also shows every parcel in
+disruptions and, for a Norwegian postcode, MET Norway's warnings. A Norwegian or British board with its household's
+address set (`notice_board.address`) also shows its next bin collection and what's emptied then (`notices/bins.py`,
+from `v1:bins:<SHA1 of the address>`): in the week before it in Norway, and from the day before in the UK, where
+collections are weekly, "today" being its country's. With `parcels.enabled` it also shows every parcel in
 `v1:parcels:<device id>` (`notices/parcels.py`), which the parcel provider in countdown-server has already filtered by the
 screen's settings: out for delivery, needing attention, late, expected on a day, undated or delivered, one notice for each
 of those (and each day) with the parcel's name or, for several, how many. "Today" is the screen's. There is no parcels
