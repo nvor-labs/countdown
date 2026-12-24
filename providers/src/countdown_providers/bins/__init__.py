@@ -1,1 +1,1 @@
-"""The bins provider: each Norwegian household's bin collection days, from Binable."""
+"""The bins provider: each household's bin collection days, from Binable."""

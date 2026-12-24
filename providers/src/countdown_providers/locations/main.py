@@ -33,7 +33,6 @@ The lookups are synchronous (requests), so each batch runs in a worker thread (a
 
 import asyncio
 import logging
-import re
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
@@ -42,7 +41,7 @@ from countdown_providers.runner import serve
 from countdown_shared.core.http_session import retrying_session
 from countdown_shared.core.log_format import configure_logging, error_reason
 from countdown_shared.notices.location import FULL_POSTCODE, lookup_postcode
-from countdown_shared.notices.norway_feed import lookup_norwegian_postcode
+from countdown_shared.notices.norway_feed import is_norwegian_postcode, lookup_norwegian_postcode
 from countdown_shared.notices.us_feed import is_us_zip, lookup_us_zip
 from countdown_shared.store import keys
 from countdown_shared.store.location import StoredLocation
@@ -56,8 +55,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# As the broker writes them (its pages.NORWEGIAN_POSTCODE_RE): a UK postcode always has letters.
-NORWEGIAN_POSTCODE = re.compile(r"[0-9]{4}")
 # How long a lookup's answer is used before the postcode is asked about again.
 LOOKUP_EVERY = timedelta(days=1)
 
@@ -140,7 +137,7 @@ class LocationsProvider:
 
     def _look_up(self, postcode: str) -> Postcode | None:
         """Ask the postcode's country's service where it is; None if it doesn't know it. Raises if it can't be asked."""
-        if NORWEGIAN_POSTCODE.fullmatch(postcode):
+        if is_norwegian_postcode(postcode):
             return lookup_norwegian_postcode(self.session, postcode)
         if is_us_zip(postcode):
             return lookup_us_zip(self.session, postcode)

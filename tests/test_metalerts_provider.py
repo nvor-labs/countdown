@@ -16,9 +16,9 @@ import pytest
 import requests
 import responses
 
-from countdown_providers.metalerts.main import WITHOUT_EXPIRES, MetAlertsProvider, is_norwegian
+from countdown_providers.metalerts.main import WITHOUT_EXPIRES, MetAlertsProvider
 from countdown_providers.runner import ProviderRunner
-from countdown_shared.notices.norway_feed import MET_HEADERS, METALERTS_URL
+from countdown_shared.notices.norway_feed import MET_HEADERS, METALERTS_URL, is_norwegian_postcode
 from countdown_shared.store import keys
 from countdown_shared.store.metalerts import StoredMetAlerts
 
@@ -74,7 +74,7 @@ def fetch(provider: MetAlertsProvider, ids: list[str]) -> dict[str, StoredMetAle
     [("0150", True), ("9008", True), ("SW1A 1AA", False), ("N1 9GU", False), ("015", False), ("01500", False)],
 )
 def test_a_norwegian_postcode_is_four_digits(postcode, norwegian):
-    assert is_norwegian(postcode) is norwegian
+    assert is_norwegian_postcode(postcode) is norwegian
 
 
 @responses.activate

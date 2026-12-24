@@ -25,7 +25,7 @@ countdown_api.keys (its builders say what each holds, its TTL, and who writes an
   (`entur_situations`), and, for the notice board of a place, where its postcode is (`location`, by `place`), the
   Environment Agency's flood warnings near a UK one (`floods`, by `place`), MET Norway's weather warnings for all of
   Norway (METALERTS, through `metalerts`) and the US National Weather Service's alerts at a US ZIP code (`nws`, by
-  `place`), and a Norwegian household's bin collection days (`bins`, by its address in `v1:sub:address`, ADDRESS);
+  `place`), and a household's bin collection days (`bins`, by its address in `v1:sub:address`, ADDRESS);
   and the MTA's subway service alerts, for the whole subway (MTA_ALERTS), its stations' departures going under
   `departures` too, as LA Metro's (LAMETRO) do; and the shared bikes and scooters near a touchscreen's position
   (`bikes`, by the members of `v1:sub:bikes`, BIKES). Each has its TTL beside it (DEPARTURES_TTL_S, WEATHER_TTL_S,

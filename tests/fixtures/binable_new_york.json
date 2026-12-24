@@ -1,0 +1,35 @@
+{
+  "about": "Hand-written, not recorded: the shape of Binable's /api/fetch answer for a New York address (the Empire State Building's), with the provider's name and the kinds of waste Binable answered with there on 24 Dec 2026. The days, the labels and the provider's uri are made up, as if asked on 22 Nov 2026.",
+  "empty": false,
+  "address": {
+    "street": "5 AVE",
+    "houseNumber": "350",
+    "zip": "10118",
+    "city": "New York",
+    "country": "US",
+    "created": null
+  },
+  "provider": {
+    "name": "NYC Department of Sanitation",
+    "uri": "https://www.nyc.gov/site/dsny/index.page"
+  },
+  "typeMap": {
+    "paper": "Papiermüll",
+    "bio": "Biomüll",
+    "residualWaste": "Restmüll",
+    "reusableMaterials": "Wertstoffe",
+    "hedgeTreeTrimming": "Hecken- und Baumschnitt"
+  },
+  "collections": {
+    "paper": {"dates": ["2026-11-27", "2026-12-04"], "next": "2026-11-27", "nextDays": "5", "last": null},
+    "bio": {"dates": ["2026-11-27", "2026-12-04"], "next": "2026-11-27", "nextDays": "5", "last": null},
+    "residualWaste": {"dates": ["2026-11-23", "2026-11-25", "2026-11-27"], "next": "2026-11-23", "nextDays": "1", "last": null},
+    "reusableMaterials": {"dates": ["2026-11-27", "2026-12-04"], "next": "2026-11-27", "nextDays": "5", "last": null},
+    "hedgeTreeTrimming": {"dates": [], "next": null, "nextDays": null, "last": null}
+  },
+  "paper": {"dates": ["2026-11-27", "2026-12-04"], "next": "2026-11-27", "nextDays": "5", "last": null},
+  "bio": {"dates": ["2026-11-27", "2026-12-04"], "next": "2026-11-27", "nextDays": "5", "last": null},
+  "residualWaste": {"dates": ["2026-11-23", "2026-11-25", "2026-11-27"], "next": "2026-11-23", "nextDays": "1", "last": null},
+  "reusableMaterials": {"dates": ["2026-11-27", "2026-12-04"], "next": "2026-11-27", "nextDays": "5", "last": null},
+  "hedgeTreeTrimming": {"dates": [], "next": null, "nextDays": null, "last": null}
+}

@@ -1,6 +1,8 @@
 """The bins provider against mocked Binable (responses) and fakeredis: what it asks, and what it stores.
 
 fixtures/binable_oslo.json is Binable's answer for an Oslo address, each kind of waste at the top level.
+fixtures/binable_new_york.json and binable_london.json are written by hand in the shape of its answers there, for two
+public landmarks' addresses, each kind of waste both under `collections` and at the top level.
 """
 
 import asyncio
@@ -14,15 +16,21 @@ import pytest
 import requests
 import responses
 
-from countdown_providers.bins.main import BINABLE_URL, BinsProvider, collections, parse_member
+from countdown_providers.bins.main import BINABLE_URL, BinsProvider, collections, country, parse_member
 from countdown_providers.runner import ProviderRunner
 from countdown_shared.store import keys
-from countdown_shared.store.bins import StoredBinCollections
+from countdown_shared.store.bins import BinCollection, StoredBinCollections
 
-ANSWER = json.loads((Path(__file__).parent / "fixtures" / "binable_oslo.json").read_text(encoding="utf-8"))
+FIXTURES = Path(__file__).parent / "fixtures"
+ANSWER = json.loads((FIXTURES / "binable_oslo.json").read_text(encoding="utf-8"))
+NEW_YORK_ANSWER = json.loads((FIXTURES / "binable_new_york.json").read_text(encoding="utf-8"))
+LONDON_ANSWER = json.loads((FIXTURES / "binable_london.json").read_text(encoding="utf-8"))
 NOW = datetime(2026, 11, 22, 12, 0, tzinfo=UTC)
 OSLO = "Thorvald Meyers gate|10|0555|Oslo"
 OTHER = "Sognsveien|80|0855|Oslo"
+# The Empire State Building and the Shard.
+NEW_YORK = "5 AVE|350|10118|New York"
+LONDON = "London Bridge Street|32|SE1 9SG|London"
 
 
 def provider(api_key: str | None = "test-key") -> BinsProvider:
@@ -38,6 +46,8 @@ def fetch(bins: BinsProvider, ids: list[str]) -> dict[str, StoredBinCollections]
     [
         (OSLO, {"street": "Thorvald Meyers gate", "houseNumber": "10", "zip": "0555", "city": "Oslo", "country": "NO"}),
         ("Storgata|12B|0184|Oslo", {"street": "Storgata", "houseNumber": "12B", "zip": "0184", "city": "Oslo"}),
+        (NEW_YORK, {"street": "5 AVE", "houseNumber": "350", "zip": "10118", "city": "New York", "country": "US"}),
+        (LONDON, {"street": "London Bridge Street", "houseNumber": "32", "zip": "SE1 9SG", "country": "GB"}),
         ("Storgata|12|0184", None),
         ("Storgata||0184|Oslo", None),
     ],
@@ -48,6 +58,14 @@ def test_a_member_is_binables_address_fields(member, fields):
         assert parsed is None
     else:
         assert fields.items() <= parsed.items()
+
+
+@pytest.mark.parametrize(
+    ("postcode", "asked_in"),
+    [("0555", "NO"), ("10118", "US"), ("SE1 9SG", "GB"), ("SW1A 1AA", "GB"), ("N1 9GU", "GB")],
+)
+def test_the_country_follows_the_postcode(postcode, asked_in):
+    assert country(postcode) == asked_in
 
 
 @responses.activate
@@ -63,6 +81,53 @@ def test_an_address_is_asked_for_with_the_key_and_its_days_ahead_are_stored():
         ("paper", date(2026, 11, 26)),
         ("residualWaste", date(2026, 11, 23)),
     ]
+
+
+@pytest.mark.parametrize(
+    ("member", "asked_in", "answer", "stored"),
+    [
+        (
+            NEW_YORK,
+            "US",
+            NEW_YORK_ANSWER,
+            StoredBinCollections(
+                fetched_at=NOW,
+                found=True,
+                provider="NYC Department of Sanitation",
+                collections=[
+                    BinCollection(fraction="paper", dates=[date(2026, 11, 27), date(2026, 12, 4)]),
+                    BinCollection(fraction="bio", dates=[date(2026, 11, 27), date(2026, 12, 4)]),
+                    BinCollection(
+                        fraction="residualWaste", dates=[date(2026, 11, 23), date(2026, 11, 25), date(2026, 11, 27)]
+                    ),
+                    BinCollection(fraction="reusableMaterials", dates=[date(2026, 11, 27), date(2026, 12, 4)]),
+                ],
+            ),
+        ),
+        (
+            LONDON,
+            "GB",
+            LONDON_ANSWER,
+            StoredBinCollections(
+                fetched_at=NOW,
+                found=True,
+                provider="London Borough of Southwark",
+                collections=[
+                    BinCollection(fraction="paper", dates=[date(2026, 11, 24), date(2026, 12, 1)]),
+                    BinCollection(fraction="bio", dates=[date(2026, 11, 24), date(2026, 12, 1)]),
+                    BinCollection(fraction="residualWaste", dates=[date(2026, 12, 1), date(2026, 12, 15)]),
+                    BinCollection(fraction="reusableMaterials", dates=[date(2026, 11, 24), date(2026, 12, 8)]),
+                ],
+            ),
+        ),
+    ],
+    ids=["new-york", "london"],
+)
+@responses.activate
+def test_a_us_or_uk_address_is_asked_for_in_its_country_and_its_days_are_stored(member, asked_in, answer, stored):
+    responses.post(BINABLE_URL, json=answer)
+    assert fetch(provider(), [member]) == {member: stored}
+    assert json.loads(responses.calls[0].request.body)["country"] == asked_in
 
 
 @responses.activate
