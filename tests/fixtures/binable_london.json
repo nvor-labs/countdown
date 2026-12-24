@@ -1,0 +1,32 @@
+{
+  "about": "Hand-written, not recorded: the shape of Binable's /api/fetch answer for a London address (the Shard's, in Southwark), with the provider's name and the kinds of waste Binable answered with in that borough on 24 Dec 2026. The days, the labels and the provider's uri are made up, as if asked on 22 Nov 2026.",
+  "empty": false,
+  "address": {
+    "street": "London Bridge Street",
+    "houseNumber": "32",
+    "zip": "SE1 9SG",
+    "city": "London",
+    "country": "GB",
+    "created": null
+  },
+  "provider": {
+    "name": "London Borough of Southwark",
+    "uri": "https://www.southwark.gov.uk/"
+  },
+  "typeMap": {
+    "paper": "Papiermüll",
+    "bio": "Biomüll",
+    "residualWaste": "Restmüll",
+    "reusableMaterials": "Wertstoffe"
+  },
+  "collections": {
+    "paper": {"dates": ["2026-11-24", "2026-12-01"], "next": "2026-11-24", "nextDays": "2", "last": null},
+    "bio": {"dates": ["2026-11-24", "2026-12-01"], "next": "2026-11-24", "nextDays": "2", "last": null},
+    "residualWaste": {"dates": ["2026-12-01", "2026-12-15"], "next": "2026-12-01", "nextDays": "9", "last": null},
+    "reusableMaterials": {"dates": ["2026-11-24", "2026-12-08"], "next": "2026-11-24", "nextDays": "2", "last": null}
+  },
+  "paper": {"dates": ["2026-11-24", "2026-12-01"], "next": "2026-11-24", "nextDays": "2", "last": null},
+  "bio": {"dates": ["2026-11-24", "2026-12-01"], "next": "2026-11-24", "nextDays": "2", "last": null},
+  "residualWaste": {"dates": ["2026-12-01", "2026-12-15"], "next": "2026-12-01", "nextDays": "9", "last": null},
+  "reusableMaterials": {"dates": ["2026-11-24", "2026-12-08"], "next": "2026-11-24", "nextDays": "2", "last": null}
+}

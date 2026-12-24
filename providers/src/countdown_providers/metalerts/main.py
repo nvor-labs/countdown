@@ -16,7 +16,6 @@ The HTTP calls are synchronous (requests), so they run in a worker thread (async
 
 import asyncio
 import logging
-import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
@@ -27,7 +26,7 @@ from countdown_providers.config import Settings
 from countdown_providers.runner import serve
 from countdown_shared.core.http_session import DEFAULT_TIMEOUT, retrying_session
 from countdown_shared.core.log_format import configure_logging
-from countdown_shared.notices.norway_feed import MET_HEADERS, METALERTS_URL
+from countdown_shared.notices.norway_feed import MET_HEADERS, METALERTS_URL, is_norwegian_postcode
 from countdown_shared.store import keys
 from countdown_shared.store.metalerts import StoredMetAlerts
 
@@ -38,18 +37,11 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# As the broker writes them (its pages.NORWEGIAN_POSTCODE_RE): a UK postcode always has letters.
-NORWEGIAN_POSTCODE = re.compile(r"[0-9]{4}")
 # MetAlerts' `lang`s, one for each language a screen can be drawn in: Norwegian (nb) and English.
 LANGUAGES = ("no", "en")
 # How long an answer that came without an Expires is kept: long enough that a second batch of postcodes in the same
 # cycle doesn't ask again, short enough that the next cycle does.
 WITHOUT_EXPIRES = timedelta(minutes=1)
-
-
-def is_norwegian(postcode: str) -> bool:
-    """Whether `postcode`, in the broker's canonical form, is Norwegian: four digits ("0150")."""
-    return NORWEGIAN_POSTCODE.fullmatch(postcode) is not None
 
 
 @dataclass(frozen=True)
@@ -104,7 +96,7 @@ class MetAlertsProvider:
         Returned under one of those postcodes only: the runner writes a result per id, and every one would go to the
         same key. A failure raises, failing the batch, so the key keeps MET's last answer until it expires.
         """
-        norwegian = [postcode for postcode in ids if is_norwegian(postcode)]
+        norwegian = [postcode for postcode in ids if is_norwegian_postcode(postcode)]
         if not norwegian:
             return {}
         stored = await asyncio.to_thread(self._fetch_blocking)

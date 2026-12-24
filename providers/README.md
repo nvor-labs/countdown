@@ -98,9 +98,10 @@ makes the notices when it draws, in the screen's language:
   stop. Without a key it logs a warning and writes nothing. Metro's
   [terms](https://developer.metro.net/terms-conditions/) ask that Metro be credited as the source and the data not be
   altered: the times are stored as predicted, and the kiosk shows the credit.
-- **Bins.** Each Norwegian household's collection days, from Binable (`BINABLE_API_KEY`; its anonymous limit is a
-  handful of requests), asked one address at a time twice a day. 400/404 is stored as not found; after a 429 the rest
-  of the batch keeps what was stored. Addresses are hashed in their keys and never logged.
+- **Bins.** Each household's collection days, from Binable (`BINABLE_API_KEY`; its anonymous limit is a handful of
+  requests), asked one address at a time twice a day, in the country its postcode says: four digits is Norway, five
+  the US, anything else the UK. 400/404 is stored as not found; after a 429 the rest of the batch keeps what was
+  stored. Addresses are hashed in their keys and never logged.
 - **Bank holidays.** gov.uk's one file for every division, kept a week; an answer missing a division isn't written
   over a good one.
 - **Backgrounds.** The weather panel's AI-made photos for the places the paired touchscreens show, one per part of the

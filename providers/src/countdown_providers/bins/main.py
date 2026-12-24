@@ -1,10 +1,11 @@
 """The bins provider: each household's bin collection days, from Binable, written to `v1:bins:<SHA1 of the address>`.
 
-It reads the broker's addresses (`v1:sub:address`, "<street>|<house_number>|<postcode>|<city>", one per Norwegian notice
-board with an address set) and asks Binable (https://binable.app, POST /api/fetch) for each one's collection calendar,
-which Binable has from the municipality (Oslo kommune's, say) about three months ahead. A calendar changes a few times a
-year, so each address is asked about twice a day and kept for a day and a half: Binable being down for a day changes
-nothing on the screens.
+It reads the broker's addresses (`v1:sub:address`, "<street>|<house_number>|<postcode>|<city>", one per notice board
+with an address set) and asks Binable (https://binable.app, POST /api/fetch) for each one's collection calendar, which
+Binable has from whoever empties the bins there (Oslo kommune, the NYC Department of Sanitation or a London borough,
+say), Oslo's about three months ahead. The country it asks in follows the postcode, as the broker writes it: four
+digits is Norway, five the US, anything else the UK. A calendar changes a few times a year, so each address is asked
+about twice a day and kept for a day and a half: Binable being down for a day changes nothing on the screens.
 
 Binable answers in one of two shapes: each kind of waste at the top level, beside `address` and `provider`, or under
 `collections` with a `typeMap` of its German labels. Both are read, and only the kinds of waste with a day ahead kept.
@@ -30,6 +31,8 @@ from countdown_providers.config import Settings
 from countdown_providers.runner import serve
 from countdown_shared.core.http_session import DEFAULT_TIMEOUT, retrying_session
 from countdown_shared.core.log_format import configure_logging
+from countdown_shared.notices.norway_feed import is_norwegian_postcode
+from countdown_shared.notices.us_feed import is_us_zip
 from countdown_shared.store import keys
 from countdown_shared.store.bins import BinCollection, StoredBinCollections
 
@@ -59,7 +62,16 @@ def parse_member(member: str) -> dict[str, str] | None:
     if len(parts) != 4 or not all(part.strip() for part in parts):  # noqa: PLR2004 -- street, number, postcode, city
         return None
     street, house_number, postcode, city = (part.strip() for part in parts)
-    return {"street": street, "houseNumber": house_number, "zip": postcode, "city": city, "country": "NO"}
+    return {"street": street, "houseNumber": house_number, "zip": postcode, "city": city, "country": country(postcode)}
+
+
+def country(postcode: str) -> str:
+    """Return the country Binable is asked in for `postcode`, in the broker's canonical form."""
+    if is_norwegian_postcode(postcode):
+        return "NO"
+    if is_us_zip(postcode):
+        return "US"
+    return "GB"
 
 
 def collections(answer: dict[str, Any], today: date) -> list[BinCollection]:
@@ -84,7 +96,7 @@ def _day(text: object) -> date | None:
 
 
 class BinsProvider:
-    """Each Norwegian household's bin collection days, from Binable (with an API key)."""
+    """Each household's bin collection days, from Binable (with an API key)."""
 
     name = keys.ADDRESS
     # A day and a half: a calendar runs months ahead, so a missed cycle or two show the same notice.
