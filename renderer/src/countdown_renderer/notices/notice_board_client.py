@@ -9,7 +9,7 @@ from redis.exceptions import RedisError
 
 from countdown_renderer import moment
 from countdown_renderer.abstract_client import NOT_AVAILABLE, AbstractClient
-from countdown_renderer.notices.bins import StoredBinCollectionSource
+from countdown_renderer.notices.bins import NORWAY_BINS, UK_BINS, StoredBinCollectionSource
 from countdown_renderer.notices.calendar import ClockChangeSource, StoredBankHolidaySource
 from countdown_renderer.notices.floods import StoredFloodWarningsSource
 from countdown_renderer.notices.met_office import StoredMetOfficeWarningsSource
@@ -53,7 +53,8 @@ class NoticeBoardSettings:
     style: Style = "hero"
     # Whether the config switches the parcel notices on (its `parcels.enabled`); off if the broker sends no section.
     parcels: bool = False
-    # The household's address as its v1:sub:address member, for its bin collection days; None with none set.
+    # The household's address as its v1:sub:address member, for its bin collection days; None with none set, and on a
+    # US board.
     address: str | None = None
 
 
@@ -154,20 +155,22 @@ class NoticeBoardClient(AbstractClient[NoticeBoardSettings]):
         """Return the sources about the placed postcode's place, by its country."""
         if self.american:
             return []  # no e-paper notices about a US place (yet): not the UK's bank holidays, weather, floods or roads
+        sources: list[NoticeSource]
         if self.norwegian:
-            sources: list[NoticeSource] = [
+            sources = [
                 NorwegianHolidaySource(),
                 StoredMetAlertsSource(location),
             ]
-            if self.address:
-                sources.append(StoredBinCollectionSource(self.address))
-            return sources
-        return [
-            StoredBankHolidaySource(location.country),
-            StoredMetOfficeWarningsSource(location, postcode),
-            StoredFloodWarningsSource(postcode),
-            StoredTflRoadSource(postcode),
-        ]
+        else:
+            sources = [
+                StoredBankHolidaySource(location.country),
+                StoredMetOfficeWarningsSource(location, postcode),
+                StoredFloodWarningsSource(postcode),
+                StoredTflRoadSource(postcode),
+            ]
+        if self.address:
+            sources.append(StoredBinCollectionSource(self.address, NORWAY_BINS if self.norwegian else UK_BINS))
+        return sources
 
     def _read(
         self, sources: list[NoticeSource], now: datetime

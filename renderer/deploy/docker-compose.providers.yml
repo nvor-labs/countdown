@@ -222,7 +222,7 @@ services:
         max-size: 10m
         max-file: "3"
 
-  # Each Norwegian household's bin collection days (v1:sub:address), from Binable, asked twice a day.
+  # Each household's bin collection days (v1:sub:address), from Binable, asked twice a day.
   bins:
     <<: *provider
     image: ghcr.io/nvor-labs/countdown-providers:${COUNTDOWN_RENDERER_VERSION:?set by deploy.sh}

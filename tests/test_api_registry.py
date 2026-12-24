@@ -155,12 +155,21 @@ def test_each_client_is_configured_with_its_section_of_the_config():
     assert section_for("notice_board", config) == NoticeBoardSettings(postcode="SE17 3LL")
 
 
-def test_a_norwegian_boards_address_is_its_subscription_member_and_a_uk_boards_is_ignored():
+def test_a_norwegian_or_british_boards_address_is_its_subscription_member_and_a_us_boards_is_ignored():
     address = {"street": "Thorvald Meyers gate", "house_number": "10", "city": "Oslo"}
     norwegian = make_config(notice_board={"postcode": "0555", "country": "NO", "address": address})
     assert section_for("notice_board", norwegian).address == "Thorvald Meyers gate|10|0555|Oslo"
-    british = make_config(notice_board={"postcode": "SE17 3LL", "country": "GB", "address": address})
-    assert section_for("notice_board", british).address is None
+    shard = {"street": "London Bridge Street", "house_number": "32", "city": "London"}
+    british = make_config(notice_board={"postcode": "SE1 9SG", "country": "GB", "address": shard})
+    assert section_for("notice_board", british).address == "London Bridge Street|32|SE1 9SG|London"
+    times_square = {"street": "Broadway", "house_number": "1475", "city": "New York"}
+    american = make_config(notice_board={"postcode": "10036", "country": "US", "address": times_square})
+    assert section_for("notice_board", american).address is None
+
+
+def test_a_british_board_without_an_address_has_none():
+    british = make_config(notice_board={"postcode": "SE1 9SG", "country": "GB"})
+    assert section_for("notice_board", british) == NoticeBoardSettings(postcode="SE1 9SG", country="GB")
 
 
 def test_every_panel_is_drawn_in_the_configs_one_style():
