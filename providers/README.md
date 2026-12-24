@@ -101,7 +101,12 @@ makes the notices when it draws, in the screen's language:
 - **Bins.** Each household's collection days, from Binable (`BINABLE_API_KEY`; its anonymous limit is a handful of
   requests), asked one address at a time twice a day, in the country its postcode says: four digits is Norway, five
   the US, anything else the UK. 400/404 is stored as not found; after a 429 the rest of the batch keeps what was
-  stored. Addresses are hashed in their keys and never logged.
+  stored. Addresses are hashed in their keys and never logged. Binable's New York calendars (its provider "NYC
+  Department of Sanitation") are the weekly pattern whatever the day, so a New York address is stored without the
+  days, among today and the next three there, that the city's 311 calendar (`portal.311.nyc.gov/home-cal/`, no key)
+  says collections are suspended on, such as Christmas Day. 311 is asked about a day once a cycle, with the date
+  alone, and only while there's a New York address to ask for. A delayed day stays, and so does every day when 311
+  can't say: the calendar is the 311 website's own, not a documented API.
 - **Bank holidays.** gov.uk's one file for every division, kept a week; an answer missing a division isn't written
   over a good one.
 - **Backgrounds.** The weather panel's AI-made photos for the places the paired touchscreens show, one per part of the

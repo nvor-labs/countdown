@@ -14,6 +14,11 @@ notice rather than wait for one. Its rate limits are tight (an anonymous client 
 requests), so it's asked with the BINABLE_API_KEY, one address after another, and after a 429 nothing more is asked
 until the next cycle, in this batch or the cycle's later ones: those addresses keep what was stored.
 
+Binable's New York calendars are the plain weekly pattern, holidays included. So a New York address is stored without
+the days the city's 311 calendar (nyc311.py) says collections are suspended on, Christmas Day say, among today and
+the next three there. 311 is asked about a day once a cycle, and only while there's a New York address to ask for;
+when it can't say, the days stay as Binable had them.
+
 Addresses are where people live: they're never logged, only counted.
 
 The HTTP calls are synchronous (requests), so they run in a worker thread (asyncio.to_thread), like the other
@@ -27,6 +32,7 @@ from datetime import UTC, date, datetime, timedelta
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
+from countdown_providers.bins.nyc311 import CollectionsCalendar
 from countdown_providers.config import Settings
 from countdown_providers.runner import serve
 from countdown_shared.core.http_session import DEFAULT_TIMEOUT, retrying_session
@@ -50,6 +56,8 @@ NOT_FOUND = (HTTPStatus.BAD_REQUEST, HTTPStatus.NOT_FOUND)
 NOT_FRACTIONS = frozenset({"address", "provider", "empty", "typeMap", "collections", "error"})
 # After a 429, nothing more is asked for this long: longer than a cycle's batches take, well within its interval.
 RATE_LIMIT_BACKOFF = timedelta(hours=1)
+# Binable's name for who empties New York's bins: its calendars there include the days the city suspends collections.
+NEW_YORK_PROVIDER = "NYC Department of Sanitation"
 
 
 class RateLimitedError(Exception):
@@ -88,6 +96,12 @@ def collections(answer: dict[str, Any], today: date) -> list[BinCollection]:
     return found
 
 
+def without(found: list[BinCollection], days: set[date]) -> list[BinCollection]:
+    """Return `found` without `days`, leaving out a kind of waste with no other day."""
+    kept = [BinCollection(fraction=c.fraction, dates=[day for day in c.dates if day not in days]) for c in found]
+    return [collection for collection in kept if collection.dates]
+
+
 def _day(text: object) -> date | None:
     try:
         return date.fromisoformat(str(text))
@@ -118,6 +132,7 @@ class BinsProvider:
         self.now = now
         # Until when Binable isn't asked, after a 429; None while it may be.
         self.rate_limited_until: datetime | None = None
+        self.new_york_calendar = CollectionsCalendar(session, now)
 
     def output_key(self, item_id: str) -> str:
         """Write to `v1:bins:<SHA1 of the address>`."""
@@ -169,12 +184,10 @@ class BinsProvider:
         answer = response.json()
         found = collections(answer, fetched_at.date())
         provider = answer.get("provider")
-        return StoredBinCollections(
-            fetched_at=fetched_at,
-            found=bool(found),
-            provider=provider.get("name") if isinstance(provider, dict) else None,
-            collections=found,
-        )
+        name = provider.get("name") if isinstance(provider, dict) else None
+        if name == NEW_YORK_PROVIDER:
+            found = without(found, self.new_york_calendar.suspended(day for c in found for day in c.dates))
+        return StoredBinCollections(fetched_at=fetched_at, found=bool(found), provider=name, collections=found)
 
 
 def main() -> None:
