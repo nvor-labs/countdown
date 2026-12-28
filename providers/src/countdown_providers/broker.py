@@ -1,9 +1,9 @@
 """The providers' client for the broker's internal API (countdown-server's /internal/providers/*).
 
 The providers that need what only the broker has (a device's Spotify token, a household's Glow accounts, the parcels to
-track) ask it over HTTP with the token both share, INTERNAL_API_TOKEN (internal.env, from OpenBao). The broker serves
-only /internal/* on its port 5001, where compose points BROKER_INTERNAL_URL (config.Settings). The same client as
-countdown-server's broker/providers/internal_client.py, so a provider moved here from there keeps its calls:
+track) ask it over HTTP with the token both share, INTERNAL_API_TOKEN (the Secret `internal`, from OpenBao). The broker
+serves only /internal/* on its port 5001, where the cluster points BROKER_INTERNAL_URL (config.Settings). The same
+client as countdown-server's broker/providers/internal_client.py, so a provider moved here from there keeps its calls:
 InternalClient and InternalApiError, with the same methods.
 
 It's synchronous (requests), like every provider's HTTP calls: call it from the provider's worker thread
@@ -31,7 +31,7 @@ import requests
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-# The internal API of a broker on this machine, for development: compose sets BROKER_INTERNAL_URL.
+# The internal API of a broker on this machine, for development: the cluster sets BROKER_INTERNAL_URL.
 DEFAULT_URL = "http://127.0.0.1:5001"
 # (connect, read), in seconds.
 TIMEOUT_S = (3, 10)

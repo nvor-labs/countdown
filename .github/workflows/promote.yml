@@ -94,8 +94,7 @@ jobs:
           [ -n "$found" ] || { echo "$TAG ($sha) has no successful dev deployment and was never promoted" >&2; exit 1; }
           echo "$TAG ($sha) is on main and was deployed to $found"
 
-  # The one manual gate: the reviewers of approve-prod (Settings > Environments). Not on `prod`, so that
-  # environment can hold the host's secrets without asking again.
+  # The one manual gate: the reviewers of approve-prod (Settings > Environments).
   approve:
     needs: check
     runs-on: ubuntu-latest

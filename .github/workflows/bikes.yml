@@ -103,7 +103,7 @@ jobs:
           exit-code: "1"
 
       - name: Check the image's entrypoint and user
-        # The compose service has no command: the entrypoint is the provider.
+        # Its Deployment in nvor-labs/cluster has no command: the entrypoint is the provider.
         run: |
           test "$(docker image inspect -f '{{json .Config.Entrypoint}}' countdown-provider-bikes:ci)" = '["/usr/local/bin/countdown-provider-bikes"]'
           test "$(docker image inspect -f '{{.Config.User}}' countdown-provider-bikes:ci)" = nonroot

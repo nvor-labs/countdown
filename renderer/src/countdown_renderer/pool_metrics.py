@@ -53,7 +53,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Where a Fluent Bit takes OTLP over HTTP, unless METRICS_URL is set (as compose does, to countdown-server's).
+# Where a Fluent Bit takes OTLP over HTTP, unless METRICS_URL is set (as the cluster does).
 DEFAULT_METRICS_URL = "http://127.0.0.1:4318/v1/metrics"
 # Once a minute.
 EXPORT_INTERVAL_MS = 60_000

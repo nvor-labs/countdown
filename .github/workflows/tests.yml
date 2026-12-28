@@ -17,8 +17,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # The Redis the tests and the render pool's smoke test run against: production's (countdown-server's
-  # docker-compose.yml). renovate.json5 bumps it.
+  # The Redis the tests and the render pool's smoke test run against: the one the clusters run (countdown/redis.yaml in
+  # nvor-labs/cluster). renovate.json5 bumps it.
   REDIS_IMAGE: docker.io/library/redis:8.12-alpine
 
 jobs:
@@ -35,6 +35,15 @@ jobs:
       # The store contract at the commit this one records, not countdown-api's main: what's tested is what's released.
       - name: Check out the API contract submodule
         run: git submodule update --init
+
+      # What runs on dev and in production, which tests/test_cluster_manifests.py checks (in CI it fails without this).
+      # main, unpinned, as that's what is deployed: a change there can fail a run here.
+      - name: Check out the cluster's manifests
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nvor-labs/cluster
+          path: cluster
+          persist-credentials: false
 
       # uv's cache is this job's own actions/cache below, not setup-uv's: setup-uv keys on uv.lock with no fallback,
       # so every relock (each countdown-api bump) started cold, and whichever job finished first saved its cache under
@@ -240,68 +249,21 @@ jobs:
           exit-code: "1"
 
       - name: Check the image's default entrypoint
-        # A render worker; the compose services name their own entrypoint anyway.
+        # A render worker; the cluster's manifests name their own command anyway.
         run: test "$(docker image inspect -f '{{json .Config.Entrypoint}}' countdown-renderer:ci)" = '["countdown-render-worker"]'
 
+      # Its main, as in the test job.
+      - name: Check out the cluster's manifests
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nvor-labs/cluster
+          path: cluster
+          persist-credentials: false
+
       - name: Smoke-test the render pool
-        # The render pool as renderer/deploy/docker-compose.renderer.yml runs it (the workers and the ticker, all this
-        # image), read-only filesystem and all, with stand-ins for the deploy's variables and a Redis of their own on
-        # the network countdown-server makes on the host. Each must start its loop and keep going; the
-        # workers must draw a screen put in the pool (its frame record appears) and drop a job for one that isn't; and
-        # each must stop cleanly on docker stop.
-        run: |
-          docker network create countdown_internal
-          docker run -d --name redis --network countdown_internal "$REDIS_IMAGE" \
-            redis-server --requirepass ci --save ''
-          rc() { docker exec redis redis-cli -a ci --no-auth-warning "$@"; }
-          for _ in $(seq 30); do rc ping 2>/dev/null | grep -q PONG && break; sleep 1; done
-          # Stand-ins for the secrets files the deploy fetches from OpenBao (the compose files' env_file entries).
-          secrets="$(mktemp -d)"
-          echo REDIS_PASSWORD=ci > "$secrets/redis.env"
-          echo TFL_APP_KEY= > "$secrets/tfl.env"
-          echo OPENAI_API_KEY= > "$secrets/openai.env"
-          echo BINABLE_API_KEY= > "$secrets/binable.env"
-          echo SWIFTLY_API_KEY= > "$secrets/swiftly.env"
-          echo INTERNAL_API_TOKEN= > "$secrets/internal.env"
-          docker tag countdown-renderer:ci ghcr.io/nvor-labs/countdown-renderer:ci
-          export COUNTDOWN_RENDERER_VERSION=ci SECRETS_DIR="$secrets"
-          docker compose -f renderer/deploy/docker-compose.renderer.yml up -d --pull never
-          mapfile -t names < <(docker compose -f renderer/deploy/docker-compose.renderer.yml ps -a --format '{{.Name}}')
-          echo "Started ${#names[@]}: ${names[*]}"
-          test "${#names[@]}" -ge 2
-          for name in "${names[@]}"; do
-            for _ in $(seq 30); do docker logs "$name" 2>&1 | grep -q "Starting the render " && break; sleep 1; done
-          done
-          # A screen in the pool, with nothing set up but the clock, and a job for it and for a screen not in it.
-          rc SET v1:config:ci0123456789 "$(jq -c '.value + {tfl: {stop_ids: []}}' api/src/countdown_api/fixtures/config_store.json)"
-          rc HSET v1:render:screens ci0123456789 ci-smoke
-          rc LPUSH v1:render:jobs ci0123456789 ci9876543210
-          for _ in $(seq 30); do test "$(rc HEXISTS v1:frame:ci0123456789 etag)" = 1 && break; sleep 1; done
-          failed=0
-          if [ "$(rc HEXISTS v1:frame:ci0123456789 etag)" != 1 ]; then
-            echo "::error::the render pool didn't draw the pooled screen"; failed=1
-          fi
-          if [ "$(rc EXISTS v1:frame:ci9876543210)" != 0 ]; then
-            echo "::error::the render pool drew a screen that isn't in it"; failed=1
-          fi
-          for name in "${names[@]}"; do
-            if ! docker logs "$name" 2>&1 | grep -q "Starting the render "; then
-              echo "::error::$name didn't start its loop: $(docker logs "$name" 2>&1 | tail -1)"; failed=1
-            elif [ "$(docker inspect -f '{{.State.Running}} {{.RestartCount}}' "$name")" != "true 0" ]; then
-              echo "::error::$name stopped by itself"; failed=1
-            fi
-          done
-          docker stop "${names[@]}"
-          for name in "${names[@]}"; do
-            echo "::group::$name"
-            docker logs "$name" 2>&1
-            echo "::endgroup::"
-            code="$(docker inspect -f '{{.State.ExitCode}}' "$name")"
-            if [ "$code" != 0 ]; then echo "::error::$name exited with $code, not 0"; failed=1; fi
-          done
-          docker rm -f redis "${names[@]}"
-          docker network rm countdown_internal
-          exit "$failed"
+        # The workers and the ticker as the cluster runs them, with a Redis of their own. Each must start its loop, keep
+        # going and stop cleanly, and the workers must draw a screen put in the pool and drop a job for one that isn't.
+        run: uv run --frozen --only-group cluster dev/smoke_cluster.py countdown-renderer
 
   providers-image:
     # The providers' image (providers/Dockerfile), so a broken one shows up here rather than at release
@@ -344,61 +306,16 @@ jobs:
           trivyignores: .trivyignore
           exit-code: "1"
 
+      # Its main, as in the test job.
+      - name: Check out the cluster's manifests
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nvor-labs/cluster
+          path: cluster
+          persist-credentials: false
+
       - name: Smoke-test the image
-        # Every provider on this image, as renderer/deploy/docker-compose.providers.yml runs it (read-only filesystem and
-        # all, with stand-ins for the deploy's secrets files), not just the image's default: a console script that's
-        # missing, or that fails as it starts, would crash-loop on the host. Side by side, on a stand-in for
-        # countdown-server's network with nothing on it and no way out, so no Redis and no API: each must
-        # get as far as its loop ("Starting the ... provider") and keep going (not crash-loop), then stop cleanly: as
-        # the container's PID 1 it must handle SIGTERM itself, or docker stop has to kill it.
-        run: |
-          # Stand-ins for the secrets files the deploy fetches from OpenBao (the compose files' env_file entries).
-          secrets="$(mktemp -d)"
-          echo REDIS_PASSWORD=ci > "$secrets/redis.env"
-          echo TFL_APP_KEY= > "$secrets/tfl.env"
-          echo OPENAI_API_KEY= > "$secrets/openai.env"
-          echo BINABLE_API_KEY= > "$secrets/binable.env"
-          echo SWIFTLY_API_KEY= > "$secrets/swiftly.env"
-          echo INTERNAL_API_TOKEN= > "$secrets/internal.env"
-          # COMPOSE_PROFILES=dev: the dev-only services too, which compose leaves out otherwise. The broker's providers
-          # (those listing internal.env) run with an empty INTERNAL_API_TOKEN, as above: each warns and keeps going.
-          docker network create --internal countdown_internal
-          docker tag countdown-providers:ci ghcr.io/nvor-labs/countdown-providers:ci
-          export COUNTDOWN_RENDERER_VERSION=ci SECRETS_DIR="$secrets" COMPOSE_PROFILES=dev
-          compose=(docker compose -f renderer/deploy/docker-compose.providers.yml)
-          mapfile -t services < <("${compose[@]}" config --format json | jq -r '.services | to_entries[]
-            | select(.value.image | startswith("ghcr.io/nvor-labs/countdown-providers:")) | .key')
-          test "${#services[@]}" -gt 1
-          "${compose[@]}" up -d --pull never "${services[@]}"
-          mapfile -t names < <("${compose[@]}" ps -a --format '{{.Name}}')
-          echo "Started ${#names[@]} providers: ${names[*]}"
-          test "${#names[@]}" -gt 1
-          for name in "${names[@]}"; do
-            for _ in $(seq 30); do
-              docker logs "$name" 2>&1 | grep -q "Starting the " && break
-              test "$(docker inspect -f '{{.State.Running}} {{.RestartCount}}' "$name")" = "true 0" || break
-              sleep 1
-            done
-          done
-          failed=0
-          for name in "${names[@]}"; do
-            if ! docker logs "$name" 2>&1 | grep -q "Starting the "; then
-              echo "::error::$name didn't start its loop: $(docker logs "$name" 2>&1 | grep -v '^[[:space:]]*$' | tail -1)"
-              failed=1
-            elif [ "$(docker inspect -f '{{.State.Running}} {{.RestartCount}}' "$name")" != "true 0" ]; then
-              echo "::error::$name stopped by itself"
-              failed=1
-            fi
-          done
-          docker stop "${names[@]}"
-          for name in "${names[@]}"; do
-            echo "::group::$name"
-            docker logs "$name" 2>&1
-            echo "::endgroup::"
-            code="$(docker inspect -f '{{.State.ExitCode}}' "$name")"
-            if [ "$code" != 0 ]; then
-              echo "::error::$name exited with $code, not 0"
-              failed=1
-            fi
-          done
-          exit "$failed"
+        # Every provider as the cluster runs it, not just the image's default: a console script that's missing, or that
+        # fails as it starts, would crash-loop there. With no Redis and no API to reach, each must get as far as its
+        # loop, keep going, and stop cleanly: as the container's PID 1 it must handle SIGTERM itself.
+        run: uv run --frozen --only-group cluster dev/smoke_cluster.py countdown-providers

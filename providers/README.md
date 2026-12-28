@@ -25,8 +25,8 @@ providers and the render pool share them.
 
 ## The providers
 
-Each has a console script `countdown-provider-<name>` and a compose service `<name>`; `bikes` is a Go binary of that
-name instead.
+Each has a console script `countdown-provider-<name>` and a Deployment `provider-<name>`; `bikes` is a Go binary
+of that name instead.
 
 | Provider | Reads | Writes (TTL) | Every |
 |---|---|---|---|
@@ -166,7 +166,7 @@ Logs are JSON lines on stderr; `LOG_LEVEL=debug` shows each cycle.
 | `TFL_APP_KEY` | none | TfL providers and `bikes` only |
 | `SWIFTLY_API_KEY` | none | `lametro` only; without it, nothing is written |
 | `BROKER_INTERNAL_URL` | `http://127.0.0.1:5001` | the broker's internal API, for the providers that ask it (below) |
-| `INTERNAL_API_TOKEN` | none | those providers only (`internal.env`); without it their calls to the broker fail |
+| `INTERNAL_API_TOKEN` | none | those providers only; without it their calls to the broker fail |
 | `LOG_LEVEL` | `info` | |
 
 ## The broker's internal API
@@ -175,7 +175,8 @@ A provider that needs what only the broker has (a device's Spotify token, a hous
 track) asks countdown-server's internal API, `/internal/providers/*`, with `countdown_providers/broker.py`'s
 `InternalClient`: the same client, methods and error as countdown-server's `broker/providers/internal_client.py`, so a
 provider moved here keeps its calls. Make it with `Settings.from_env().broker()`, from `BROKER_INTERNAL_URL` (the
-broker serves `/internal/*` alone on its port 5001, which compose names as `http://countdown-server:5001`) and `INTERNAL_API_TOKEN` (`Authorization: Bearer`).
+broker serves `/internal/*` alone on its port 5001, `http://countdown-server:5001` on the cluster) and
+`INTERNAL_API_TOKEN` (`Authorization: Bearer`).
 
 - `get_json(path)` and `post_json(path, body)` return the answer's JSON object; `delete(path)` returns nothing. `path`
   is absolute (`/internal/providers/...`).
@@ -189,20 +190,23 @@ broker serves `/internal/*` alone on its port 5001, which compose names as `http
   The client logs only a GET's retries, likewise. Never log a path (it can name a device), the token or an answer.
 - Without a token, every call raises `InternalApiError` before sending anything, and the provider's keys aren't written;
   `has_token` says so, for its `main()` to warn at start. It must still start (the image's smoke test runs every
-  service with an empty `INTERNAL_API_TOKEN`), so don't exit.
+  provider with an empty `INTERNAL_API_TOKEN`), so don't exit.
 
-In production such a provider's Deployment in [cluster](https://github.com/nvor-labs/cluster) reads the Secret `internal`
-(`INTERNAL_API_TOKEN`, from OpenBao's `countdown/<environment>/internal#api_token`, the same as the broker's). In the
-compose files, kept for a rollback to Docker, its service lists `internal.env` as an `env_file`, beside `redis.env`; see
-[the deploy](../renderer/deploy/README.md#the-brokers-internal-api).
+Such a provider's Deployment in [cluster](https://github.com/nvor-labs/cluster) reads the Secret `internal`
+(`INTERNAL_API_TOKEN`, from OpenBao's `countdown/<environment>/internal#api_token`, the same as the broker's), and the
+others' don't. To check on the host that the broker answers (401 without the token, 503 if its own token isn't set):
+
+```sh
+sudo k3s kubectl -n countdown exec deploy/provider-glow -- python -c \
+  'import requests; print(requests.get("http://countdown-server:5001/internal/providers/glow/targets", timeout=5).status_code)'
+```
 
 ## The broker's providers
 
-`glow`, `nrk`, `developer`, `parcel` and `music` replace countdown-server's `glow-provider`, `nrk-provider`,
-`developer-provider`, `parcel-provider` and `spotify-provider`, which it removed in the same release window as these
-were turned on. Every deploy runs them like the other providers; see
-[the deploy](../renderer/deploy/README.md#the-brokers-providers). To run one locally, set `INTERNAL_API_TOKEN` (and
-`BROKER_INTERNAL_URL` if the broker's internal API isn't on `127.0.0.1:5001`) and run `uv run countdown-provider-<name>`.
+`glow`, `nrk`, `developer`, `parcel` and `music` were countdown-server's, and are the ones that ask its internal API. A
+cycle makes several requests per device, each allowed 10 s, and SIGTERM lets it finish, so their Deployments have a
+grace period of 60 s. To run one locally, set `INTERNAL_API_TOKEN` (and `BROKER_INTERNAL_URL` if the broker's internal
+API isn't on `127.0.0.1:5001`) and run `uv run countdown-provider-<name>`.
 
 ## Sharding
 
@@ -222,23 +226,34 @@ fetches it. Changing `SHARD_COUNT` moves most ids, which is harmless.
    sets `fixed_ids` instead (`bank_holidays/main.py`).
 3. Give it a `main()` that calls `asyncio.run(serve(provider, Settings.from_env()))`, and add it to
    `[project.scripts]` in `pyproject.toml` as `countdown-provider-<name>`.
-4. Add a `<name>` service, with a `provider-<name>` logging tag, to `../renderer/deploy/docker-compose.providers.yml` like the others
-   (the image's smoke test runs it from there), and a `provider-<name>` Deployment to
-   [cluster](https://github.com/nvor-labs/cluster)'s `countdown/providers.yaml`, which is what runs it on dev and in production.
+4. Add the script to `UNDEPLOYED` in `dev/smoke_cluster.py`: the image's smoke test then runs it without a Deployment.
 5. Test it with its API mocked; `tests/test_provider_runner.py` covers the loop.
+6. Once a release with it runs on dev and in production, open a pull request in
+   [cluster](https://github.com/nvor-labs/cluster), whose merge starts it on both. Not before: the image there wouldn't
+   have the script, and cluster's CI fails on that. It needs:
+   - a Deployment `provider-<name>` in `countdown/providers.yaml`, with the label `part: provider`, which gives it Redis,
+     the lockdown and the memory limit;
+   - a place in a rollout group in `prod/countdown/kustomization.yaml`, or a group of its own if each has three already.
+     cluster's Lint check fails until it has one;
+   - if it has a key, a Secret in `countdown/secrets.yaml`, which production gets too. Only one with a different value there
+     also goes in `prod/countdown/secrets.yaml`. Both clusters need leave to read it from OpenBao first: see
+     [Secrets](https://github.com/nvor-labs/cluster#secrets).
+7. Take it out of `UNDEPLOYED`. CI here fails from the merge in cluster until you do.
+
+To remove a provider, take its Deployment and its place in the group out of cluster first, then its script out of here.
 
 `weather/main.py` is the smallest complete example.
 
 ## The image
 
 The Python providers are in one image, `ghcr.io/nvor-labs/countdown-providers:<tag>`, built by each release from its own
-wheels and pinned to the release by the deploy. Its default command is the TfL provider; a service picks another with
+wheels and pinned to the release by the deploy. Its default command is the TfL provider; a Deployment picks another with
 `command`. `bikes` has its own, `ghcr.io/nvor-labs/countdown-provider-bikes:<tag>` (`providers/bikes/Dockerfile`), built
 and pinned the same way. To build them locally, from the repository root:
 
 ```sh
 ./dev/build_dist.sh   # the wheels and each image's requirements, in dist/
-docker build -f providers/Dockerfile -t countdown-providers:dev .
+docker build -f providers/Dockerfile -t countdown-providers:dev --build-arg UV_PYTHON="$(awk '$1 == "python" { print $2 }' .tool-versions)" .
 docker build -f providers/bikes/Dockerfile -t countdown-provider-bikes:dev .   # needs the api submodule
 ```
 
@@ -247,17 +262,15 @@ docker build -f providers/bikes/Dockerfile -t countdown-provider-bikes:dev .   #
 The providers run on production's own k3s cluster, as they do on dev's: each is a Deployment `provider-<name>` in the
 namespace `countdown`, from [cluster](https://github.com/nvor-labs/cluster)'s `countdown/providers.yaml`, at the version in
 `prod/countdown/kustomization.yaml`. Argo CD starts and upgrades them when a pull request that moves the version is
-merged there. [`../renderer/deploy/docker-compose.providers.yml`](../renderer/deploy/docker-compose.providers.yml)
-remains for a rollback to Docker, but it is no longer how production runs them. They need Redis (`redis:6379` in the
-namespace), `REDIS_PASSWORD` and `TFL_APP_KEY` (the Secrets `redis` and `tfl`, from OpenBao), and the broker writing
-subscriptions (including `v1:sub:postcode`). Those that ask the broker's internal API need it on
-`countdown-server:5001` too, and `INTERNAL_API_TOKEN` (the Secret `internal`). A provider fetches as it starts, so its
-keys appear within seconds. To check, on the cluster:
+merged there. They need Redis (`redis:6379` in the namespace), `REDIS_PASSWORD` and `TFL_APP_KEY` (the Secrets `redis`
+and `tfl`, from OpenBao), and the broker writing subscriptions (including `v1:sub:postcode`). Those that ask the
+broker's internal API need it on `countdown-server:5001` too, and `INTERNAL_API_TOKEN` (the Secret `internal`). A
+provider fetches as it starts, so its keys appear within seconds. To check, on the host:
 
 ```sh
-kubectl -n countdown logs --tail 20 deploy/provider-floods
-kubectl -n countdown exec deploy/redis -- sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -h 127.0.0.1 --scan --pattern "v1:notices:floods*"'
-kubectl -n countdown exec deploy/redis -- sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -h 127.0.0.1 SMEMBERS v1:sub:postcode'
+sudo k3s kubectl -n countdown logs --tail 20 deploy/provider-floods
+sudo k3s kubectl -n countdown exec deploy/redis -- sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -h 127.0.0.1 --scan --pattern "v1:notices:floods*"'
+sudo k3s kubectl -n countdown exec deploy/redis -- sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -h 127.0.0.1 SMEMBERS v1:sub:postcode'
 ```
 
 There should be one key per subscribed id (a UK postcode for floods). None means the provider isn't running (its log

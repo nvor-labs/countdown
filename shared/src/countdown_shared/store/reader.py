@@ -1,6 +1,6 @@
 """The renderer's side of the store: reading what the providers wrote.
 
-The render pool's workers run on the server and read the store: compose gives them REDIS_URL (and REDIS_PASSWORD, if
+The render pool's workers run on the server and read the store: the cluster gives them REDIS_URL (and REDIS_PASSWORD, if
 Redis wants one). Every client reads only the store (require_store()); without REDIS_URL there's nothing to draw.
 
 Each provider's TTL is the only expiry there is: a key that has expired (or isn't there yet) raises a NoStoredDataError,

@@ -7,13 +7,17 @@ pacing) in [countdown-server](https://github.com/nvor-labs/countdown-server#read
 
 ## Who renders
 
-`worker-1`, `worker-2` and `ticker` (containers `renderer-worker-1-1`, `renderer-worker-2-1` and `renderer-ticker-1`): compose services in `renderer/deploy/docker-compose.renderer.yml`, from
-the `countdown-renderer` image, on countdown-server's Docker network `countdown_internal` (`renderer/src/countdown_renderer/render_pool.py`, drawing with
-the store and models of `countdown-shared`). They draw every screen in the hash `v1:render:screens`, which countdown-server writes for every paired device (its
-values are the screens' slugs, which name them in metrics). A job for any other device is dropped.
+Two workers (`render-worker-1` and `render-worker-2`) and a ticker (`render-ticker`), from the `countdown-renderer`
+image, on the cluster: `countdown/renderers.yaml` in [cluster](https://github.com/nvor-labs/cluster)
+(`renderer/src/countdown_renderer/render_pool.py`, drawing with the store and models of `countdown-shared`). They draw
+every screen in the hash `v1:render:screens`, which countdown-server writes for every paired device (its values are the
+screens' slugs, which name them in metrics). A job for any other device is dropped.
+
+To add a screen, pair it on the broker's config page; there's nothing to deploy. The pool draws it from the next minute
+on, or at once after a config save.
 
 A worker blocks on the job queue and calls `render(device_id, now)` (`countdown_renderer/render.py`) for each job, one at a
-time (the locale is a module global). A render that passes 20 s ends the worker (`faulthandler`), and compose restarts
+time (the locale is a module global). A render that passes 20 s ends the worker (`faulthandler`), and the cluster restarts
 it. The only state kept between renders is read-only: fonts, translations and Redis connections.
 
 ## What queues a render
@@ -84,7 +88,7 @@ interval.
 |---|---|
 | A panel's key has expired | "Not available" in that area, counted in `expired_panels`; the render succeeds |
 | Redis can't be read, or the config doesn't validate | The render fails and writes nothing; the screen keeps its frame, and the next tick tries again |
-| A render hangs | The deadline ends the worker, compose restarts it, the lease lapses |
+| A render hangs | The deadline ends the worker, the cluster restarts it, the lease lapses |
 | One screen crashes its worker every time | Only its `last_success` stops; every job is separate |
 | Redis is down | Nothing renders; the screen keeps its picture |
 | The broker is down | The screen can't poll; renders carry on into Redis |
@@ -95,3 +99,27 @@ Workers send OTLP metrics (`renderer/src/countdown_renderer/pool_metrics.py`), e
 `countdown.render.duration`, `.count` (`outcome`: `written`, `unchanged`, `superseded` or `failed`), `.last_success` (the one to alert
 on for a stuck screen), `.expired_panels`, `.lag` and `.queued` (the pool's capacity signals). Logs are for what goes
 wrong only, with no line per frame, and nothing logged names a postcode, place or URL (`countdown_shared/core/log_format.py`).
+
+## The image
+
+Every release builds `ghcr.io/nvor-labs/countdown-renderer` from its own wheels, tagged `<tag>` and `latest`. Its
+entrypoint is `countdown-render-worker`, which the ticker's Deployment replaces with `countdown-render-ticker`. It keeps
+nothing: no identity, no volume. The pairing screen's website and the host its QR code opens are the workers'
+`COUNTDOWN_SITE_NAME` and `COUNTDOWN_APP_HOST`, by default `countdown.run` and `app.countdown.run`. To build the image
+locally, from the repository root:
+
+```sh
+./dev/build_dist.sh   # the wheels and each image's requirements, in dist/
+docker build -f renderer/Dockerfile -t countdown-renderer:dev --build-arg UV_PYTHON="$(awk '$1 == "python" { print $2 }' .tool-versions)" .
+```
+
+## Checking on the host
+
+```sh
+sudo k3s kubectl -n countdown get statefulsets,deployments -l part=renderer
+sudo k3s kubectl -n countdown logs -f render-worker-1   # warnings and errors only: no line per frame
+redis() { sudo k3s kubectl -n countdown exec deploy/redis -- sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli "$@"' sh "$@"; }
+redis HGETALL v1:render:screens
+redis HMGET v1:frame:<device id> etag rendered_at
+redis LLEN v1:render:jobs   # 0, between minutes
+```

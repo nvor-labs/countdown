@@ -22,7 +22,7 @@ func TestRedisOptions(t *testing.T) {
 	}{
 		{name: "defaults", env: map[string]string{}, wantAddr: "127.0.0.1:6379"},
 		{
-			name:     "REDIS_PASSWORD alone, as compose sets it",
+			name:     "REDIS_PASSWORD alone, as the cluster sets it",
 			env:      map[string]string{"REDIS_PASSWORD": "from-env"},
 			wantAddr: "127.0.0.1:6379", wantPassword: "from-env",
 		},
