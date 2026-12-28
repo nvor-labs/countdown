@@ -1,4 +1,4 @@
-# countdown-providers: every provider (one per API) in one image; each Compose service picks its provider by
+# countdown-providers: every provider (one per API) in one image; each Deployment picks its provider by
 # command, e.g. `countdown-provider-weather`. Built from a release's wheels -- the build context is the repository
 # root, after `uv build --wheel --all-packages` has filled dist/. See README.md.
 ARG UV_PYTHON
@@ -36,5 +36,5 @@ RUN useradd --system --no-create-home countdown
 USER countdown
 
 ENV PYTHONUNBUFFERED=1
-# CMD rather than ENTRYPOINT, so a service's `command` swaps in another provider.
+# CMD rather than ENTRYPOINT, so `docker run <image> <command>` swaps in another provider.
 CMD ["countdown-provider-tfl"]

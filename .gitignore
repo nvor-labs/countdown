@@ -243,3 +243,6 @@ profile.html
 # Local data: the development store file and its renders (dev/render_local.py).
 local-only/
 .DS_Store
+
+# A checkout of nvor-labs/cluster, whose manifests tests/test_cluster_manifests.py and dev/smoke_cluster.py read.
+/cluster/

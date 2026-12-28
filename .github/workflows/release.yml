@@ -162,9 +162,9 @@ jobs:
           if-no-files-found: error
 
   publish-image:
-    # countdown-renderer's image, the render pool's (renderer/deploy/), is tagged with the version and :latest,
-    # as every release is the latest. countdown-providers' and countdown-provider-bikes', run there too, are only ever
-    # pinned to a version, so there's no :latest to move. The Python two are built from this release's own wheels.
+    # countdown-renderer's image, the render pool's, is tagged with the version and :latest, as every release is the
+    # latest. countdown-providers' and countdown-provider-bikes' are only ever pinned to a version, so there's no :latest
+    # to move. The Python two are built from this release's own wheels.
     name: publish ${{ matrix.image }}
     needs: build-image
     runs-on: ubuntu-latest

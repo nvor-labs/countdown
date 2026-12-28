@@ -1,6 +1,6 @@
 # countdown-renderer: the render pool (countdown-render-worker, the default, and countdown-render-ticker), which draws
 # the frames the screens (the ESP32) fetch from the broker. Built from a release's wheels -- the build context is
-# the repository root, after `uv build --wheel --all-packages` has filled dist/. See deploy/README.md.
+# the repository root, after `uv build --wheel --all-packages` has filled dist/. See docs/stateless-renderers.md.
 ARG UV_PYTHON
 FROM python:${UV_PYTHON}-slim
 
@@ -43,5 +43,5 @@ RUN useradd --system --create-home countdown
 USER countdown
 
 ENV PYTHONUNBUFFERED=1
-# A render worker; the ticker is the same image with `countdown-render-ticker` (renderer/deploy/docker-compose.yml).
+# A render worker; the ticker is the same image with `countdown-render-ticker` in its place.
 ENTRYPOINT ["countdown-render-worker"]

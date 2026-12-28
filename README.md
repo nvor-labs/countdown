@@ -30,7 +30,6 @@ The snapshot tests compare images exactly, so they run in a container (see [Visu
 - `api/`: the [countdown-api](https://github.com/nvor-labs/countdown-api#readme) submodule, the store contract.
 
 They run on k3s, from [cluster](https://github.com/nvor-labs/cluster): see [Releasing and promoting](#releasing-and-promoting).
-[`renderer/deploy/`](renderer/deploy/) is the Docker Compose setup production ran on before.
 
 ## How it works
 
@@ -105,7 +104,7 @@ git submodule update --remote api
 git add api && git commit
 ```
 
-A fresh checkout gets the recorded commit, and so do CI, the release and the deploy (`git submodule update --init`):
+A fresh checkout gets the recorded commit, and so do CI and the release (`git submodule update --init`):
 what a PR's tests ran against is what ships, and a new contract arrives as a PR that moves `api` (bump-countdown-api.yml's, on every push to countdown-api's main),
 whose tests say whether this side keeps up with it. A release stamps its version on every workspace package, countdown-api included, and the
 images install only these wheels, never an index.
@@ -113,7 +112,7 @@ images install only these wheels, never an index.
 ## Running a worker in development
 
 Everything a worker draws is in Redis, so point it at a Redis that the broker and providers fill (a local countdown-server,
-and the providers). Put the compose services' environment in `dev/.env`:
+and the providers). Put a worker's environment in `dev/.env`:
 
 ```bash
 REDIS_URL=redis://127.0.0.1:6379/0
@@ -152,26 +151,28 @@ hand: its commit and hash are `ARG`s in the Dockerfile, and the goldens are redr
 
 The pool and the providers log one JSON object per line on stderr (`countdown_shared/core/log_format.py`): `level`, `_msg`,
 `logger`, `source` and `exception`. The pool adds `worker`; the providers add `device` (`DEVICE_NAME`, else the
-hostname, sanitised to `[a-z0-9_-]`). There is no timestamp: the container's log driver stamps each line. `LOG_LEVEL`
+hostname, sanitised to `[a-z0-9_-]`). There is no timestamp: the container runtime stamps each line. `LOG_LEVEL`
 sets the level (default INFO). Nothing logged says where a screen is: no postcode, place or coordinates, nor a URL with
 one in it.
 
-The host's Fluent Bit ships the containers' logs to VictoriaLogs, naming each stream after the container's logging tag
-(`render-worker-1`, `provider-tfl`...). Workers send OTLP metrics to `METRICS_URL` (countdown-server's `fluent-bit-otlp`; by default `http://127.0.0.1:4318/v1/metrics`), listed in
+Each cluster's Fluent Bit ships its pods' logs to VictoriaLogs, where `service` is the worker or the Deployment
+(`render-worker-1`, `provider-tfl`...). Workers send OTLP metrics to `METRICS_URL` (the cluster's `fluent-bit-otlp`; by default `http://127.0.0.1:4318/v1/metrics`), listed in
 [How rendering works](docs/stateless-renderers.md#metrics-and-logs); the dashboards are in countdown-server.
 
 ## Releasing and promoting
 
-Two environments, each one host (dev is the home server, `nikolai-server`, reachable over Tailscale only; production is
-a public host) running [countdown-server](https://github.com/nvor-labs/countdown-server)'s stack (with
-the Redis this repository's render pool and providers use) and this repository's containers: **dev** and
-**prod**. A tag is built once and the same tag is promoted.
+Two environments, **dev** (the home server, `nikolai-server`, reachable over Tailscale only) and **prod** (a public
+host). Each is a k3s cluster that runs [countdown-server](https://github.com/nvor-labs/countdown-server), the Redis they
+share and this repository's render pool and providers. A tag is built once and the same tag is promoted.
 
-Each host runs them on a k3s cluster of its own, which Argo CD keeps as
-[cluster](https://github.com/nvor-labs/cluster)'s `main` says: dev's from `countdown/` there, production's from `prod/`.
-So a change to how a provider or renderer runs (its settings, secrets or limits) has to be made in cluster. The compose
-files in [`renderer/deploy/`](renderer/deploy/) remain so production can be rolled back to Docker, but they are no
-longer how production is deployed.
+Argo CD keeps each cluster as [cluster](https://github.com/nvor-labs/cluster)'s `main` says: dev's from `countdown/`
+there, production's from `prod/countdown/`, which is dev's with a few differences. So a change to how a provider or
+renderer runs (its settings, secrets or limits) is made in cluster.
+
+CI here reads those manifests too, from cluster's `main`: `tests/test_cluster_manifests.py` checks them against this
+repository, and `dev/smoke_cluster.py` starts each image's processes in Docker as they say. So a change in cluster can
+fail a run here. To run them locally, clone cluster into `cluster/` (ignored by Git), or set `CLUSTER_DIR` to a clone;
+they need `kubectl`, and the smoke test an image built as `countdown-providers:ci` or `countdown-renderer:ci`.
 
 - **Release** (dev, no approval): push a `v*` tag on a commit that's on `main`.
   `.github/workflows/release.yml` builds the wheels and images, creates the GitHub release and moves dev to it: a pull request in
@@ -188,41 +189,18 @@ longer how production is deployed.
 
 ### One-time GitHub setup
 
-A release and a promotion use the environments below (`dev` and `prod` record the deployment, `approve-prod` asks its
-reviewers) and the secret `COUNTDOWN_API_BUMP_TOKEN`, which has to reach cluster too (Contents and Pull requests, read
-and write). The environments' secrets and variables, and what is said below about the deploy, are the Compose deploy's
-(`.github/workflows/deploy.yml`). No workflow calls it now, and they stay for a rollback to Docker. On the clusters
-the settings are in cluster's manifests, and External Secrets reads the same paths in OpenBao.
+A release and a promotion need the secret `COUNTDOWN_API_BUMP_TOKEN`, which has to reach cluster too (Contents and Pull
+requests, read and write), and these environments (Settings > Environments):
 
-Settings > Environments:
+| Environment | Reviewers | Deployment branches and tags | For |
+| --- | --- | --- | --- |
+| `dev` | none | any (releases run from `v*` tags) | recording a release's deployment, which a promotion checks |
+| `prod` | none (the approval is `approve-prod`'s) | `main` and `v*` tags only | recording a promotion's |
+| `approve-prod` | required reviewers (you) | `main` | approving a promotion |
 
-| Environment | Reviewers | Deployment branches and tags | Secrets | Variables |
-| --- | --- | --- | --- | --- |
-| `dev` | none | any (releases run from `v*` tags) | `DEPLOY_HOST`, `DEPLOY_USER`, `ORACLE_SSH_TOKEN`, `DEPLOY_SSH_KNOWN_HOSTS` | `COUNTDOWN_APP_HOST`, `COUNTDOWN_SITE_NAME` |
-| `prod` | none (the approval is `approve-prod`'s) | `main` and `v*` tags only | the same four, for the production host | the same three, for production |
-| `approve-prod` | required reviewers (you) | `main` | none | none |
-
-- dev also has the variables `TAILSCALE_CLIENT_ID` and `TAILSCALE_AUDIENCE` (a Tailscale federated identity for GitHub
-  Actions OIDC, subject `repo:nvor-labs/countdown:environment:dev`, allowed to tag nodes `tag:ci`; no secret), and `DEPLOY_HOST` is its tailnet name (`nikolai-server.tail7c722e.ts.net`, user `ansible`). The deploy
-  joins the tailnet first when the client id variable is non-empty; production has neither, so it connects directly. The tailnet's
-  ACL must let `tag:ci` reach the host on port 22. `ORACLE_SSH_TOKEN` keeps its name from when dev ran on Oracle.
-- `DEPLOY_*` and `ORACLE_SSH_TOKEN` are the host's, as for countdown-server; `DEPLOY_SSH_KNOWN_HOSTS` holds its host key.
-- `REDIS_PASSWORD`, `TFL_APP_KEY`, `OPENAI_API_KEY` (the background provider's), `BINABLE_API_KEY` (the bins
-  provider's), `SWIFTLY_API_KEY` (the LA Metro provider's) and `INTERNAL_API_TOKEN` (the broker's internal API's, `countdown/<environment>/internal`, shared with
-  countdown-server) are not GitHub secrets: they are in [OpenBao](https://openbao.vorkinn.org), and
-  `renderer/deploy/secrets-map.json` says which `<path>#<key>` under `secret/` fills each. The deploy reads them with
-  the shared action `nvorkinn/.github/actions/openbao-secrets` (the same one countdown-server uses), which logs in with
-  the job's GitHub OIDC token as the role `countdown-dev` or `countdown-prod`. Each role is bound to this repository and
-  its GitHub environment and reads only its own paths (cloud-stack's `openbao/mapping.tsv` and `openbao/roles.json`), so
-  no GitHub secret is involved: the job only needs `id-token: write`. `REDIS_PASSWORD` is the same value as
-  countdown-server's (`countdown/<environment>/redis`, which both projects' roles read). A missing path or key fails the
-  deploy rather than start anything unauthenticated.
-- `COUNTDOWN_APP_HOST` and `COUNTDOWN_SITE_NAME` are what the pairing screen shows and its QR code opens: the
-  environment's settings site host (for example `app.dev.example.org`) and website name. Leave them unset for
-  `app.countdown.run` and `countdown.run`.
-- Deploy countdown-server to an environment **before** this repository's first deploy there: Redis lives with it, and
-  the render pool and providers need it.
-- The old `deploy-renderers` environment is no longer used and can be deleted.
+What the providers and the render pool need at run time (`REDIS_PASSWORD`, `TFL_APP_KEY`, `INTERNAL_API_TOKEN`...) is
+not in GitHub: it's in [OpenBao](https://openbao.vorkinn.org), and External Secrets makes Kubernetes Secrets of it, as
+`countdown/secrets.yaml` and `prod/countdown/secrets.yaml` in cluster say.
 
 ## PR status check
 

@@ -39,11 +39,13 @@ dev = [
     # Some tests start real redis-servers: a hang fails after the timeout instead of stalling the job.
     "pytest-timeout",
     "pytest-xdist",
-    "pyyaml",
+    { include-group = "cluster" },
     "responses",
     "ruff",
     "ty",
 ]
+# What dev/smoke_cluster.py needs, on its own so the image jobs of tests.yml install nothing else.
+cluster = ["pyyaml"]
 # The linters' tools (lint.yml), run from uv.lock like everything else.
 lint = [
     # The shellcheck and hadolint binaries, as wheels.
@@ -64,6 +66,8 @@ members = [
 [tool.pytest.ini_options]
 # A test taking this long is hung (the slowest here are those starting a real redis-server).
 timeout = 120
+# The tests of dev/'s scripts import them.
+pythonpath = ["dev"]
 
 # Unused, missing and transitive dependencies. A workspace takes one run per package, each against the dependencies in
 # its own pyproject.toml: `deptry src` in shared/, renderer/ and providers/ (lint.yml runs them; api/
@@ -76,6 +80,8 @@ extend_exclude = ["api", "shared", "renderer", "providers"]
 [tool.deptry.per_rule_ignores]
 # Installed so `uv sync` has the whole workspace for the tests, which import them; nothing here does.
 DEP002 = ["countdown-api", "countdown-shared", "countdown-renderer", "countdown-providers"]
+# dev/smoke_cluster.py is a development script.
+DEP004 = ["yaml"]
 
 [tool.coverage.run]
 branch = true
@@ -144,6 +150,10 @@ runtime-evaluated-base-classes = ["pydantic.BaseModel"]
 [tool.ty.src]
 # api/ is the countdown-api submodule: type checked by its own repository (its package still resolves, from .venv).
 exclude = ["api"]
+
+[tool.ty.environment]
+# The tests of dev/'s scripts import them.
+extra-paths = ["dev"]
 
 [[tool.ty.overrides]]
 # The tests read Optional results without narrowing them first (a None fails the test anyway), build models from

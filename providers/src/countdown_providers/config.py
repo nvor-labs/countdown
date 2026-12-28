@@ -14,7 +14,7 @@ from countdown_providers.sharding import Shard
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-# A Redis on this machine, for development: compose sets REDIS_URL.
+# A Redis on this machine, for development: the cluster sets REDIS_URL.
 DEFAULT_REDIS_URL = "redis://127.0.0.1:6379/0"
 # Seconds for the runner's client (Settings.redis) to connect, and between checks that an idle connection still works.
 # It has no read timeout: its subscription waits on the socket for as long as no message comes.
@@ -33,7 +33,7 @@ class Settings:
     redis_password: str | None = field(default=None, repr=False)
     shard: Shard = field(default_factory=Shard)
     # The broker's internal API (broker.InternalClient), for the providers that ask it for what only it has. Only
-    # those have internal.env, so the token is optional here: without it their calls fail, and nothing else minds.
+    # those get the token, so it is optional here: without it their calls fail, and nothing else minds.
     broker_internal_url: str = DEFAULT_BROKER_INTERNAL_URL
     internal_api_token: str | None = field(default=None, repr=False)
 

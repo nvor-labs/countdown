@@ -1,13 +1,13 @@
 """The render pool: the `countdown-render-worker` and `countdown-render-ticker` console scripts.
 
-Design: docs/stateless-renderers.md. Both run from the countdown-renderer image, as compose services on the
-host (renderer/deploy/docker-compose.renderer.yml), with REDIS_URL and REDIS_PASSWORD:
+Design: docs/stateless-renderers.md. Both run from the countdown-renderer image, on the cluster
+(countdown/renderers.yaml in nvor-labs/cluster), with REDIS_URL and REDIS_PASSWORD:
 
 - **The worker** is a thin wrapper round the render function: it blocks on the job queue (store.render_queue), claims
   each job, calls `render(device_id, now)` and releases the job, then records the metrics (pool_metrics). One render at
   a time, as the locale is a module global; each has a deadline (DEADLINE_S), past which faulthandler dumps where it
-  was stuck and ends the process, for compose to start again. Its render raises rather than draw when the store can't
-  be read, and writes nothing, so the screen keeps the frame it has.
+  was stuck and ends the process, for the cluster to start again. Its render raises rather than draw when the store
+  can't be read, and writes nothing, so the screen keeps the frame it has.
 - **The ticker** queues every screen in `v1:render:screens` on every minute, on the minute: the only clock on the render
   side. Running two by mistake is harmless, as enqueue coalesces.
 
@@ -41,7 +41,7 @@ logger = logging.getLogger(__name__)
 
 # How long a worker waits on the queue before looking up to see if it's been asked to stop.
 BLOCK_S = 2
-# The most a render may take before the worker ends itself (compose restarts it). Under the lease (30 s), so a render
+# The most a render may take before the worker ends itself (and is restarted). Under the lease (30 s), so a render
 # that's still going always holds its screen's lease; well over a warm render's 50 ms, and a hung Redis's 2 s per read.
 DEADLINE_S = 20
 # The longest wait before asking an unreachable Redis again.
