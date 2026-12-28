@@ -171,8 +171,13 @@ renderer runs (its settings, secrets or limits) is made in cluster.
 
 CI here reads those manifests too, from cluster's `main`: `tests/test_cluster_manifests.py` checks them against this
 repository, and `dev/smoke_cluster.py` starts each image's processes in Docker as they say. So a change in cluster can
-fail a run here. To run them locally, clone cluster into `cluster/` (ignored by Git), or set `CLUSTER_DIR` to a clone;
-they need `kubectl`, and the smoke test an image built as `countdown-providers:ci` or `countdown-renderer:ci`.
+fail a run here. Locally they need `kubectl` and a clone of cluster in `cluster/` (ignored by Git) or in `CLUSTER_DIR`,
+and the smoke test an image tagged `ci`:
+
+```sh
+uv run dev/smoke_cluster.py countdown-providers
+REDIS_IMAGE=redis:8.12-alpine uv run dev/smoke_cluster.py countdown-renderer
+```
 
 - **Release** (dev, no approval): push a `v*` tag on a commit that's on `main`.
   `.github/workflows/release.yml` builds the wheels and images, creates the GitHub release and moves dev to it: a pull request in

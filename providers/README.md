@@ -232,10 +232,12 @@ fetches it. Changing `SHARD_COUNT` moves most ids, which is harmless.
    [cluster](https://github.com/nvor-labs/cluster), whose merge starts it on both. Not before: the image there wouldn't
    have the script, and cluster's CI fails on that. It needs:
    - a Deployment `provider-<name>` in `countdown/providers.yaml`, with the label `part: provider`, which gives it Redis,
-     the lockdown and the memory limit. A key of its own is a Secret in `countdown/secrets.yaml` and
-     `prod/countdown/secrets.yaml`;
-   - a place in a rollout group in `prod/countdown/kustomization.yaml`, of at most three. cluster's Lint check fails until
-     it has one.
+     the lockdown and the memory limit;
+   - a place in a rollout group in `prod/countdown/kustomization.yaml`, or a group of its own if each has three already.
+     cluster's Lint check fails until it has one;
+   - if it has a key, a Secret in `countdown/secrets.yaml`, which production gets too. Only one with a different value there
+     also goes in `prod/countdown/secrets.yaml`. Both clusters need leave to read it from OpenBao first: see
+     [Secrets](https://github.com/nvor-labs/cluster#secrets).
 7. Take it out of `UNDEPLOYED`. CI here fails from the merge in cluster until you do.
 
 To remove a provider, take its Deployment and its place in the group out of cluster first, then its script out of here.

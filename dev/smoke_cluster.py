@@ -249,7 +249,7 @@ def main(image: str) -> int:
             list(
                 pool.map(lambda args: docker("run", "-d", "--pull=never", f"--network={NETWORK}", *args), runs.values())
             )
-        print(f"Started {len(names)}: {' '.join(names)}")
+        print(f"Started {len(names)}: {' '.join(names)}", flush=True)
         for name in names:
             wait_for(lambda name=name: STARTED[image] in logs(name) or not kept_going(name))
         problems = drawing_problems() if image == RENDERER else []
