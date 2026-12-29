@@ -36,6 +36,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
+from countdown_providers.api_calls import CallCounter
 from countdown_providers.config import Settings
 from countdown_providers.runner import serve
 from countdown_shared.core.http_session import retrying_session
@@ -62,6 +63,7 @@ LOOKUP_EVERY = timedelta(days=1)
 class LocationsProvider:
     """Where the subscribed postcodes are, from postcodes.io, Kartverket and Zippopotam (all keyless)."""
 
+    id = "locations"
     name = keys.POSTCODE
     # A week: a provider that's down for days doesn't unplace any board, and a postcode no screen has any more is gone
     # within a week of the last screen dropping it.
@@ -78,6 +80,7 @@ class LocationsProvider:
         `now` stamps fetched_at (a parameter for the tests).
         """
         self.session = session
+        self.calls = CallCounter()
         self.now = now
         # Postcode -> what was last looked up for it. Only grows (a hundred bytes or so each), like the other place
         # providers' caches.
@@ -150,7 +153,9 @@ def main() -> None:
     """Run the `countdown-provider-locations` console script. postcodes.io, Kartverket and Zippopotam are keyless."""
     configure_logging()
     # countdown_shared's retrying session: retries connection errors and 502/503/504 with backoff.
-    asyncio.run(serve(LocationsProvider(retrying_session()), Settings.from_env()))
+    provider = LocationsProvider(retrying_session())
+    provider.calls.watch(provider.session)
+    asyncio.run(serve(provider, Settings.from_env()))
 
 
 if __name__ == "__main__":

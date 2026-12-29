@@ -54,6 +54,7 @@ import requests
 from countdown_api import internal
 from countdown_api import keys as api_keys
 from countdown_api import models as store_models
+from countdown_providers.api_calls import CallCounter
 from countdown_providers.broker import InternalApiError
 from countdown_providers.config import Settings
 from countdown_providers.parcel import client as parcel_client
@@ -281,6 +282,7 @@ def wanted_from(answer: dict[str, Any]) -> list[Wanted]:
 class ParcelProvider:
     """Asks Parcel for every subscribed device's active deliveries each cycle, in the device's waking hours."""
 
+    id = "parcel"
     name = api_keys.PARCEL
     ttl_s = TTL_S
     interval_s = INTERVAL_S
@@ -305,6 +307,7 @@ class ParcelProvider:
         self.clock = clock
         self._deliveries = deliveries
         self._carrier_names = carrier_names
+        self.calls = CallCounter()
         # The interval the last cycle ran in, to tell a nudge's cycle from a tick's (see _nudged).
         self._tick: int | None = None
         # By device id: the key last asked with (kept in memory only), when, and the screen's window then.
@@ -425,6 +428,7 @@ class ParcelProvider:
         except parcel_client.RateLimitedError as e:
             wait = min(e.retry_after_s or BACKOFF_S, MAX_BACKOFF_S)
             self._backoff_until[want.device_id] = now + wait
+            self.calls.wait_until(datetime.fromtimestamp(now + wait, UTC))
             logger.warning("Parcel: rate-limiting device %s's key; asking again in %ds", want.device_id, wait)
             return self._write_status(want.device_id, "rate_limited")
         except parcel_client.ParcelError as e:
@@ -499,6 +503,7 @@ def main() -> None:
         deliveries=functools.partial(parcel_client.deliveries, session=session),
         carrier_names=functools.partial(parcel_client.carrier_names, session=session),
     )
+    provider.calls.watch(session)
     try:
         asyncio.run(serve(provider, settings))
     finally:

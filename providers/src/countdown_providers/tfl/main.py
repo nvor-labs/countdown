@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 from pydantic import ValidationError
 from redis.exceptions import RedisError
 
+from countdown_providers.api_calls import CallCounter
 from countdown_providers.config import Settings
 from countdown_providers.runner import serve_all
 from countdown_providers.tfl_timetable.main import BankHolidayReader, TflTimetableProvider
@@ -86,6 +87,7 @@ def to_stop_departures(
 class TflProvider:
     """Departures for TfL stops. Each stop is looked up once (its name and kind don't change), then only polled."""
 
+    id = "tfl"
     name = keys.TFL
     ttl_s = keys.DEPARTURES_TTL_S
     interval_s = 30
@@ -101,6 +103,7 @@ class TflProvider:
         Without `timetables`, the departures are TfL's predictions alone. `now` stamps fetched_at (for the tests).
         """
         self.source = source
+        self.calls = CallCounter()
         self.timetables = timetables
         self.now = now
         # NaPTAN id -> the stop TfL resolved it to. Only grows; a stop is a few hundred bytes.
@@ -186,6 +189,8 @@ def main() -> None:
         TflProvider(TflSource(retrying_session(), app_key), TimetableReader(redis)),
         TflTimetableProvider(TflSource(retrying_session(), app_key), BankHolidayReader(redis)),
     ]
+    for provider in providers:
+        provider.calls.watch(provider.source.session)
     asyncio.run(serve_all(providers, settings, redis=redis))
 
 

@@ -706,8 +706,8 @@ def test_with_a_token_github_and_copilot_too():
     ):
         answer = developer.snapshot("github_pat_abc", TODAY)
 
-    summary.assert_called_once_with("github_pat_abc", None)
-    copilot.assert_called_once_with("github_pat_abc", "nvorkinn")
+    summary.assert_called_once_with("github_pat_abc", None, None)
+    copilot.assert_called_once_with("github_pat_abc", "nvorkinn", None)
     assert answer["github"] == SUMMARY
     assert [plan["name"] for plan in answer["plans"]] == ["Copilot", "Claude", "Gemini"]
     assert (answer["plans"][0]["used"], answer["plans"][0]["limit"]) == (212, 300)

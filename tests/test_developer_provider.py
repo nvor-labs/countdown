@@ -11,17 +11,19 @@ import asyncio
 import itertools
 import json
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock, patch
 
 import fakeredis
 import pytest
 import redis
 import requests
+import responses
 
 from countdown_api import fixtures, internal
 from countdown_api import models as api_models
 from countdown_providers.broker import InternalApiError, InternalClient
+from countdown_providers.developer import github
 from countdown_providers.developer import main as developer
 from countdown_providers.developer.main import (
     BURST_INTERVAL_S,
@@ -248,7 +250,7 @@ def test_only_the_screens_with_a_release_are_queued(provider, sync_store, device
     _pool(sync_store, busy, idle)
 
     summary_patch, copilot_patch, plans_patch = _patches(
-        side_effect=lambda token, _cache: GITHUB if token == "busy" else IDLE_GITHUB
+        side_effect=lambda token, _cache, _calls: GITHUB if token == "busy" else IDLE_GITHUB
     )
     with summary_patch, copilot_patch, plans_patch:
         provider.run_cycle([busy, idle])
@@ -394,7 +396,7 @@ def test_one_failing_device_does_not_lose_the_others(provider, sync_store, devic
     broken = device(token="bad")
     fine = device(token="good")
 
-    def summary(token, _cache):
+    def summary(token, _cache, _calls):
         if token == "bad":
             msg = "401"
             raise requests.HTTPError(msg)
@@ -550,12 +552,43 @@ def test_a_rate_limited_token_is_left_alone_until_github_says(sync_store, client
     assert _stored(sync_store, stored_key(device_id))["fetched_at"] == stamp
 
 
+def test_githubs_403_is_backing_off_until_its_reset_and_not_refused(sync_store, client, device):
+    device_id = device()
+    provider = DeveloperProvider(client, sync_store, clock=lambda: FETCHED_AT)
+    reset = int(FETCHED_AT) + 600
+
+    with responses.RequestsMock() as api:
+        headers = {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": str(reset)}
+        api.get(f"{github.API_URL}/user", status=403, headers=headers)
+        provider.run_cycle([device_id])
+
+    now, until = datetime.fromtimestamp(FETCHED_AT, UTC), datetime.fromtimestamp(reset, UTC)
+    assert provider.calls.end_run(now, now + timedelta(minutes=2)) == ("backing_off", until)
+    assert (provider.calls.counts().throttled, provider.calls.counts().refused) == (1, 0)
+
+
+def test_a_403_for_a_missing_permission_is_refused(sync_store, client, device):
+    """Copilot's usage, say, which not every token may read: the rest of the panel's calls work."""
+    device_id = device()
+    provider = DeveloperProvider(client, sync_store, clock=lambda: FETCHED_AT)
+
+    with (
+        patch("countdown_providers.developer.github.summary", return_value=GITHUB),
+        responses.RequestsMock() as api,
+    ):
+        usage = f"{github.API_URL}/users/{GITHUB['login']}/settings/billing/premium_request/usage"
+        api.get(usage, status=403, json={"message": "Resource not accessible by personal access token"})
+        provider.run_cycle([device_id])
+
+    assert (provider.calls.counts().throttled, provider.calls.counts().refused) == (0, 1)
+
+
 def test_a_rate_limited_device_does_not_hold_up_the_others(sync_store, client, device):
     limited = device(token="limited")
     fine = device(token="fine")
     provider = DeveloperProvider(client, sync_store, clock=Clock())
 
-    def summary(token, _cache):
+    def summary(token, _cache, _calls):
         if token == "limited":
             raise _rate_limited(429, {"Retry-After": "300"})
         return GITHUB
@@ -795,7 +828,7 @@ def test_an_answer_of_the_wrong_shape_loses_only_that_device(provider, sync_stor
     broken = device(token="bad")
     fine = device(token="good")
 
-    def summary(token, _cache):
+    def summary(token, _cache, _calls):
         if token == "bad":
             raise error
         return GITHUB

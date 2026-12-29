@@ -54,6 +54,7 @@ from redis.exceptions import RedisError
 
 from countdown_api import internal
 from countdown_api import keys as store_keys
+from countdown_providers.api_calls import CallCounter
 from countdown_providers.broker import InternalApiError
 from countdown_providers.config import Settings
 from countdown_providers.music import spotify_api
@@ -306,6 +307,7 @@ def retry_after(error: Exception) -> int | None:
 class MusicProvider:
     """Fetches every wanted device's music each cycle, faster while one of them is playing Spotify."""
 
+    id = "music"
     name = store_keys.SPOTIFY
     ttl_s = PLAYER_TTL_S
     batch_size = ONE_BATCH
@@ -326,6 +328,7 @@ class MusicProvider:
         self.store = store
         self.clock = clock
         self.art = AlbumArt(store, images)
+        self.calls = CallCounter()
         # How many keys the last cycle wrote (not counting the covers), for its log line and the tests.
         self.written = 0
         # When each device's top lists were last fetched.
@@ -508,6 +511,7 @@ class MusicProvider:
         except Exception as e:
             if (wait := retry_after(e)) is not None:
                 self._backoff_until = now + wait
+                self.calls.wait_until(datetime.fromtimestamp(self._backoff_until, UTC))
                 logger.warning("Music: %s is rate-limiting the app (429); calling it again in %ds", SPOTIFY, wait)
             else:
                 logger.error(  # noqa: TRY400 -- the traceback is there, without the text (see the module docstring)
@@ -531,8 +535,10 @@ def main() -> None:
         # wrote nothing.
         logger.warning("No INTERNAL_API_TOKEN: the broker can't be asked for the screens, so no music is written")
     store = settings.sync_redis()
+    provider = MusicProvider(client, store)
+    provider.calls.watch(spotify_api.SESSION)
     try:
-        asyncio.run(serve(MusicProvider(client, store), settings))
+        asyncio.run(serve(provider, settings))
     finally:
         store.close()
 

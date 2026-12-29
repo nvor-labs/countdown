@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
+from countdown_providers.api_calls import CallCounter
 from countdown_providers.config import Settings
 from countdown_providers.locations.reader import LocationReader
 from countdown_providers.runner import serve
@@ -65,6 +66,7 @@ def to_alerts(payload: dict[str, Any]) -> list[NwsAlert]:
 class NwsProvider:
     """The NWS's active alerts at each subscribed US ZIP code (keyless: it only wants a User-Agent)."""
 
+    id = "nws"
     name = keys.POSTCODE
     ttl_s = keys.NWS_TTL_S
     # Alerts are issued minutes to hours ahead; the NWS updates its active list about every minute.
@@ -84,7 +86,12 @@ class NwsProvider:
         """
         self.session = session
         self.locations = locations
+        self.calls = CallCounter()
         self.now = now
+
+    def covers(self, item_id: str) -> bool:
+        """Whether it's a US ZIP code: the NWS has no alerts for any other postcode."""
+        return is_us_zip(item_id)
 
     def output_key(self, item_id: str) -> str:
         """Write to `v1:notices:nws:<zip>`."""
@@ -92,7 +99,7 @@ class NwsProvider:
 
     async def fetch(self, ids: list[str]) -> dict[str, StoredNwsAlerts]:
         """Fetch the alerts at each US ZIP code, leaving out (and logging) any that can't be placed or fetched."""
-        zip_codes = [postcode for postcode in ids if is_us_zip(postcode)]
+        zip_codes = [postcode for postcode in ids if self.covers(postcode)]
         places = await self.locations.places(zip_codes, notices="NWS alerts")
         if not places:
             return {}
@@ -124,7 +131,9 @@ def main() -> None:
     redis = settings.redis()
     # countdown_shared's retrying session: retries connection errors and 502/503/504 with backoff.
     session = retrying_session()
-    asyncio.run(serve(NwsProvider(session, LocationReader(redis)), settings, redis=redis))
+    provider = NwsProvider(session, LocationReader(redis))
+    provider.calls.watch(session)
+    asyncio.run(serve(provider, settings, redis=redis))
 
 
 if __name__ == "__main__":

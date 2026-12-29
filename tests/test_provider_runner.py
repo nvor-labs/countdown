@@ -611,7 +611,7 @@ def serve_until(serving, monkeypatch, signum: int, count: int) -> list[LoopingRu
     """Run `serving` (a serve() or serve_all() of `count` providers) until its handler for `signum` is called."""
     made: list[LoopingRunner] = []
 
-    def make_runner(provider, redis, *, shard):
+    def make_runner(provider, redis, *, shard, publisher):
         made.append(LoopingRunner(provider, redis))
         return made[-1]
 

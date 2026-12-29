@@ -43,6 +43,7 @@ from typing import TYPE_CHECKING, Literal
 
 from google.transit import gtfs_realtime_pb2
 
+from countdown_providers.api_calls import CallCounter
 from countdown_providers.config import Settings
 from countdown_providers.runner import serve
 from countdown_shared.core.http_session import DEFAULT_TIMEOUT, retrying_session
@@ -336,6 +337,7 @@ def to_stop_departures(
 class LaMetroProvider:
     """Departures for LA Metro rail stations and bus stops, from Swiftly's GTFS-realtime feeds (SWIFTLY_API_KEY)."""
 
+    id = "lametro"
     name = keys.LAMETRO
     ttl_s = keys.DEPARTURES_TTL_S
     interval_s = 30
@@ -350,6 +352,7 @@ class LaMetroProvider:
     ) -> None:
         """Ask Swiftly through `session` with `api_key` (none: write nothing); `now` stamps fetched_at."""
         self.session = session
+        self.calls = CallCounter()
         self.api_key = api_key
         self.now = now
         self.static: dict[Kind, StaticData] = {}
@@ -460,6 +463,7 @@ def main() -> None:
     configure_logging()
     # countdown_shared's retrying session: retries connection errors and 502/503/504 with backoff.
     provider = LaMetroProvider(retrying_session(), os.environ.get("SWIFTLY_API_KEY") or None)
+    provider.calls.watch(provider.session)
     asyncio.run(serve(provider, Settings.from_env()))
 
 

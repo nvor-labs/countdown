@@ -79,6 +79,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 	defer func() { _ = rdb.Close() }()
 
 	p := newProvider(rdb, newHTTPClient(publicOnly), defaultSystems(tflAppKey(os.Getenv, logger)), logger)
+	p.states = statesTo(ctx, os.Getenv, logger)
 	changed := make(chan struct{}, 1)
 	go listen(ctx, rdb, changed, logger)
 	logger.Info("Starting the bikes provider", "systems", len(p.systems))

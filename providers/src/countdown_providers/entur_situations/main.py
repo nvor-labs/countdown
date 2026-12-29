@@ -27,6 +27,7 @@ from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 
+from countdown_providers.api_calls import CallCounter
 from countdown_providers.config import Settings
 from countdown_providers.runner import serve
 from countdown_shared.core.http_session import retrying_session
@@ -54,6 +55,7 @@ def _over_quota(error: Exception) -> bool:
 class EnturSituationsProvider:
     """The situations at Entur stops, and on the lines leaving them, as Entur answers for each."""
 
+    id = "entur-situations"
     name = keys.ENTUR
     # Three cycles: a missed one or two don't empty the board, and a provider that's down shows within a quarter hour.
     ttl_s = keys.ENTUR_SITUATIONS_TTL_S
@@ -63,6 +65,7 @@ class EnturSituationsProvider:
     def __init__(self, client: EnturClient, now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
         """Ask Entur through `client`; `now` stamps fetched_at (a parameter for the tests)."""
         self.client = client
+        self.calls = CallCounter()
         self.now = now
         # Until when Entur's quota is used up, after a 429; None while it isn't.
         self.quota_wait_until: datetime | None = None
@@ -92,6 +95,7 @@ class EnturSituationsProvider:
                 logger.warning("Couldn't fetch the situations at Entur stop %s: %s", stop_id, e)
                 if _over_quota(e):
                     self.quota_wait_until = fetched_at + QUOTA_BACKOFF
+                    self.calls.wait_until(self.quota_wait_until)
                 continue
             stored = StoredSituations(fetched_at=fetched_at, stop_id=stop_id, data=data)
             if stored.stop() is None:
@@ -106,7 +110,9 @@ def main() -> None:
     settings = Settings.from_env()
     # countdown_shared's retrying session: retries connection errors and 502/503/504 with backoff (never a 429).
     session = retrying_session()
-    asyncio.run(serve(EnturSituationsProvider(EnturClient(session)), settings))
+    provider = EnturSituationsProvider(EnturClient(session))
+    provider.calls.watch(session)
+    asyncio.run(serve(provider, settings))
 
 
 if __name__ == "__main__":

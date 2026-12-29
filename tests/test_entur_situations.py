@@ -147,6 +147,16 @@ def test_once_enturs_quota_is_used_up_the_rest_wait_until_it_is_back(entur, capl
     assert list(asyncio.run(provider.fetch([MAJORSTUEN_ID, QUAY_ID]))) == [MAJORSTUEN_ID, QUAY_ID]
 
 
+def test_a_used_up_quota_is_backing_off_for_the_minute_it_waits(entur):
+    provider = make_provider()
+    provider.calls.watch(provider.client.session)
+
+    asyncio.run(provider.fetch([MAJORSTUEN_ID, BUSY_ID]))
+
+    assert provider.calls.end_run(NOW, NOW + timedelta(minutes=5)) == ("backing_off", NOW + QUOTA_BACKOFF)
+    assert provider.calls.counts().throttled == 1
+
+
 def test_the_runner_writes_each_stops_answer_under_its_notices_key_with_the_ttl(entur):
     redis = fakeredis.FakeAsyncRedis(decode_responses=True)
     provider = make_provider()

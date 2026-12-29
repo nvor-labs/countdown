@@ -460,7 +460,7 @@ def test_the_process_runs_it_on_two_clients_and_starts_without_a_key(monkeypatch
     closed = []
 
     class FakeRunner:
-        def __init__(self, provider, redis, *, shard):
+        def __init__(self, provider, redis, *, shard, publisher):
             self.provider = provider
             self.redis = redis
 

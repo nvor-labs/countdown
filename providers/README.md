@@ -20,6 +20,8 @@ Failures stay small: a batch whose fetch raises is logged and skipped (its keys 
 provider couldn't fetch is left out, and an unreachable Redis is retried on the next tick. A missed nudge only delays a
 change until the next tick.
 
+After every cycle a provider also says how it is: see [How each provider is](#how-each-provider-is).
+
 Stored models are in `countdown_shared/store/models.py` and the key builders in `store/keys.py`, in countdown-shared so the
 providers and the render pool share them.
 
@@ -170,7 +172,34 @@ Logs are JSON lines on stderr; `LOG_LEVEL=debug` shows each cycle.
 | `OAUTH_TOKEN_URL`, `OAUTH_CLIENT_ID` | none | those providers only: Pocket ID's token endpoint and the provider's client there. With both, it calls the broker with a token from Pocket ID ([below](#the-token-a-call-carries)) |
 | `OAUTH_AUDIENCE` | none | what that token is for: the broker's internal API |
 | `OAUTH_SA_TOKEN_PATH` | `/var/run/secrets/tokens/pocket-id` | the pod's ServiceAccount token, which it shows Pocket ID |
+| `MQTT_HOST` | none | the Mosquitto to tell [how each provider is](#how-each-provider-is), on port 1883. Without it nobody is told |
+| `MQTT_PASSWORD` | none | the password of its user `providers`. Without it nobody is told either |
 | `LOG_LEVEL` | `info` | |
+
+## How each provider is
+
+After every cycle each provider publishes a small JSON message to Mosquitto, for the app Devi: how long the cycle took,
+how often it runs, how many subscriptions it has, its calls to its API counted by how they ended, and whether that API is
+`ok`, `backing_off` or `failing`. It's the store contract's `ProviderState`, on `v1/providers/<id>/state` (QoS 1,
+retained, kept for 7 days). It never says what was fetched: no subscribed id, place or URL.
+
+- **It only watches.** A cycle never waits for Mosquitto. While Mosquitto is away, or refuses the sign-in, only each
+  provider's newest state is kept, and sent once it's back. A process has one connection (`mqtt.py`).
+- **What's counted** is each call through the session that a provider's `calls` watches (`api_calls.py`): a redirect and
+  the session's own retries are part of a call. Calls to the broker's internal API, to a model and for album covers
+  aren't counted.
+- **Backing off** is an API that asked to be left alone: until the 429's Retry-After has passed, or until the next cycle
+  if it had none. `bins`, `developer`, `entur-situations`, `music` and `parcel` slow down by themselves, and say until
+  when. A call that works ends it. `bikes` reads eight systems, and backs off only while every one it would read now
+  has asked for that, until the first may be asked again.
+- **Asleep** is 0 subscriptions. A provider for one country counts only its own of `v1:sub:postcode` (`covers`). One with
+  `fixed_ids` always runs, and has no number.
+- A cycle that couldn't read its subscriptions from Redis says nothing.
+- `bikes` does the same in Go (`bikes/state.go`).
+
+A process that runs several providers says how each is, by its own ID: `tfl` and `tfl-timetable`; `tfl-lines`,
+`tfl-stations`, `tfl-roads` and `tfl-network` (`tfl-notices`); `mta` and `mta-alerts`. With more than one shard the ID
+ends in `-<index>`.
 
 ## The broker's internal API
 
@@ -265,10 +294,10 @@ fetches it. Changing `SHARD_COUNT` moves most ids, which is harmless.
 
 1. Add its stored model to `countdown_shared/store/models.py` (subclass `Stored`, which carries `fetched_at`) and, if it's
    new, its key builder to `keys.py`.
-2. Add `countdown_providers/<name>/main.py` with a class matching the `Provider` protocol (`provider.py`): `name` (the
-   `v1:sub:<name>` set it reads), `ttl_s`, `interval_s`, `output_key(id)` and `async fetch(ids)`. `fetch` returns a
-   model per id it fetched and leaves out (and logs) the rest rather than raising. If its ids say where a screen is,
-   log failures with `log_format.error_reason(e)`, not `e`, and read postcodes' places with `LocationReader` (and
+2. Add `countdown_providers/<name>/main.py` with a class matching the `Provider` protocol (`provider.py`): `id` (its
+   own), `calls` (a `CallCounter`, which its `main()` has watch its session), `name` (the `v1:sub:<name>` set it reads),
+   `ttl_s`, `interval_s`, `output_key(id)` and `async fetch(ids)`. `fetch` returns a model per id it fetched and
+   leaves out (and logs) the rest rather than raising. If its ids say where a screen is, log failures with `log_format.error_reason(e)`, not `e`, and read postcodes' places with `LocationReader` (and
    `wakes_on = (keys.LOCATION_CHANGED,)`) rather than look them up. One that fetches the same thing for every screen
    sets `fixed_ids` instead (`bank_holidays/main.py`).
 3. Give it a `main()` that calls `asyncio.run(serve(provider, Settings.from_env()))`, and add it to

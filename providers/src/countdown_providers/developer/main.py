@@ -41,6 +41,7 @@ from typing import TYPE_CHECKING
 import requests
 
 from countdown_api import internal
+from countdown_providers.api_calls import CallCounter
 from countdown_providers.broker import InternalApiError
 from countdown_providers.config import Settings
 from countdown_providers.developer import ai_plans, github
@@ -80,16 +81,18 @@ TARGETS_PATH = internal.LIST_DEVELOPER_TARGETS.path()
 BATCH_SIZE = 1_000_000
 
 
-def snapshot(token: str | None, today: date, cache: redis.Redis | None = None) -> dict:
+def snapshot(
+    token: str | None, today: date, cache: redis.Redis | None = None, calls: CallCounter | None = None
+) -> dict:
     """Return `{"github": ..., "plans": [...]}`, the panel's data; `github` is None without a GitHub `token`.
 
-    GitHub is read through `cache`'s ETags when given (github.summary). Raises requests.RequestException if GitHub
-    can't be reached or refuses the token.
+    GitHub is read through `cache`'s ETags when given (github.summary), and `calls` counts what it's asked. Raises
+    requests.RequestException if GitHub can't be reached or refuses the token.
     """
     summary = copilot_used = None
     if token is not None:
-        summary = github.summary(token, cache)
-        copilot_used = github.copilot_premium_requests(token, summary["login"])
+        summary = github.summary(token, cache, calls)
+        copilot_used = github.copilot_premium_requests(token, summary["login"], calls)
     return {"github": summary, "plans": ai_plans.plans(today, copilot_used, has_copilot=token is not None)}
 
 
@@ -126,6 +129,7 @@ def stored(fetched_at: datetime, snapshot: dict) -> str:
 class DeveloperProvider:
     """Polls every wanted device's GitHub and plans each cycle, faster while one of them shows a release."""
 
+    id = "developer"
     name = keys.DEVELOPER
     ttl_s = TTL_S
     batch_size = BATCH_SIZE
@@ -138,6 +142,7 @@ class DeveloperProvider:
         self.client = client
         self.store = store
         self.clock = clock
+        self.calls = CallCounter(is_throttled=github.is_rate_limit)
         # The devices whose last poll saw a release to show. A device whose poll fails stays as it was, so one
         # hiccup from GitHub doesn't slow the screen in the middle of a release. Kept for the process's life, as the
         # runner keeps the provider.
@@ -197,11 +202,12 @@ class DeveloperProvider:
             return 0
         fetched_at = datetime.fromtimestamp(now, UTC)
         try:
-            panel = snapshot(want.token, fetched_at.date(), self.store)
+            panel = snapshot(want.token, fetched_at.date(), self.store, self.calls)
         except requests.RequestException as e:
             # Its keys aren't refreshed, so they expire (and the panel says it can't connect) if this keeps up.
             if (wait := github.rate_limit_wait(e, now)) is not None:
                 self._backoff_until[want.device_id] = now + wait
+                self.calls.wait_until(datetime.fromtimestamp(now + wait, UTC))
                 logger.warning(
                     "Developer: GitHub is rate-limiting device %s's token; polling it again in %ds",
                     want.device_id,

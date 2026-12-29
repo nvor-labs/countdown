@@ -35,6 +35,7 @@ from pydantic import field_serializer
 
 from countdown_api import internal
 from countdown_api.models import StoredEnergy
+from countdown_providers.api_calls import CallCounter
 from countdown_providers.broker import InternalApiError
 from countdown_providers.config import Settings
 from countdown_providers.glow.glowmarkt import (
@@ -130,6 +131,7 @@ def stored_value(account: Account, glow: GlowmarktAccount, now: datetime) -> Sto
 class GlowProvider:
     """Every subscribed Glow device's electricity readings, from Glowmarkt, with the accounts the broker has."""
 
+    id = "glow"
     name = keys.GLOW
     # About a day (the store contract's): Glowmarkt failing for hours changes nothing on the screens, while after a day
     # without a fetch the key is gone and the energy panel says it's not available. The renderers keep no copy, so
@@ -152,6 +154,7 @@ class GlowProvider:
         self.client = client
         self.now = now
         self.new_account = new_account
+        self.calls = CallCounter()
         # Kept between cycles, so a token is reused until Glowmarkt refuses it. By device id.
         self._glow: dict[str, GlowmarktAccount] = {}
         # The accounts written since the last tick, which a nudged cycle needn't fetch again, and that tick's number.
@@ -211,6 +214,7 @@ class GlowProvider:
             glow = self._glow.get(account.device_id)
             if glow is None:
                 glow = self._glow[account.device_id] = self.new_account(account.username, account.password)
+                self.calls.watch(glow.session)
             try:
                 results[account.device_id] = stored_value(account, glow, self.now())
             except Exception as e:  # one device's failure, whatever it is, mustn't stop the others

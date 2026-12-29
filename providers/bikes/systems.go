@@ -103,6 +103,9 @@ type system struct {
 
 	cached    map[string]cachedFeed
 	restUntil time.Time
+
+	// calls are this cycle's.
+	calls callCounts
 }
 
 // cachedFeed is a feed's last answer and its ETag, read again when the feed answers 304 Not Modified.
@@ -128,13 +131,14 @@ type snapshot struct {
 	vehicles []countdownapi.BikeVehicle
 }
 
-// due is whether to read the system this cycle: not while it has asked to be left alone, and otherwise one not read
-// yet, one whose information is due again, one that had nothing, or one with anything near enough to a position to
-// matter.
-func (s *system) due(positions []countdownapi.BikePosition, now time.Time) bool {
-	if now.Before(s.restUntil) {
-		return false
-	}
+// atRest is whether the system has asked to be left alone: it isn't read, wanted or not.
+func (s *system) atRest(now time.Time) bool {
+	return now.Before(s.restUntil)
+}
+
+// wanted is whether to read the system this cycle, unless it's at rest: one not read yet, one whose information is due
+// again, one that had nothing, or one with anything near enough to a position to matter.
+func (s *system) wanted(positions []countdownapi.BikePosition, now time.Time) bool {
 	if s.latest == nil || !s.reach.ok || now.Sub(s.infoAt) >= infoEvery {
 		return true
 	}
@@ -293,6 +297,7 @@ func (s *system) get(ctx context.Context, client *http.Client, rawURL string, in
 	}
 	resp, err := client.Do(req)
 	if err != nil {
+		s.calls.noAnswer++
 		return err
 	}
 	defer func() {
@@ -304,17 +309,22 @@ func (s *system) get(ctx context.Context, client *http.Client, rawURL string, in
 	case resp.StatusCode == http.StatusOK:
 		body, err = io.ReadAll(io.LimitReader(resp.Body, maxFeedBytes+1))
 		if err != nil {
+			s.calls.noAnswer++
 			return fmt.Errorf("%s: %w", rawURL, err)
 		}
+		s.calls.answered(resp.StatusCode)
 		if len(body) > maxFeedBytes {
 			return fmt.Errorf("%s: over %d bytes", rawURL, maxFeedBytes)
 		}
 		s.remember(rawURL, resp.Header.Get("ETag"), body)
 	case resp.StatusCode == http.StatusNotModified && cached:
+		s.calls.answered(resp.StatusCode)
 		body = last.body
 	case resp.StatusCode == http.StatusTooManyRequests:
+		s.calls.answered(resp.StatusCode)
 		return &tooManyRequests{url: rawURL, retryAfter: resp.Header.Get("Retry-After")}
 	default:
+		s.calls.answered(resp.StatusCode)
 		return fmt.Errorf("%s: %s", rawURL, resp.Status)
 	}
 	if err := json.Unmarshal(body, into); err != nil {

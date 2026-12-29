@@ -32,6 +32,7 @@ from datetime import UTC, date, datetime, timedelta
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
+from countdown_providers.api_calls import CallCounter
 from countdown_providers.bins.nyc311 import CollectionsCalendar
 from countdown_providers.config import Settings
 from countdown_providers.runner import serve
@@ -112,6 +113,7 @@ def _day(text: object) -> date | None:
 class BinsProvider:
     """Each household's bin collection days, from Binable (with an API key)."""
 
+    id = "bins"
     name = keys.ADDRESS
     # A day and a half: a calendar runs months ahead, so a missed cycle or two show the same notice.
     ttl_s = keys.BINS_TTL_S
@@ -128,6 +130,7 @@ class BinsProvider:
     ) -> None:
         """Ask Binable through `session` with `api_key`, if any; `now` stamps fetched_at (for the tests)."""
         self.session = session
+        self.calls = CallCounter()
         self.headers = {"Authorization": f"ApiKey {api_key}"} if api_key else {}
         self.now = now
         # Until when Binable isn't asked, after a 429; None while it may be.
@@ -160,6 +163,7 @@ class BinsProvider:
                 results[member] = self._fetch_one(address)
             except RateLimitedError:
                 self.rate_limited_until = self.now() + RATE_LIMIT_BACKOFF
+                self.calls.wait_until(self.rate_limited_until)
                 logger.warning(
                     "Binable's rate limit is reached; %d addresses wait for the next cycle", len(ids) - asked
                 )
@@ -197,8 +201,9 @@ def main() -> None:
     if api_key is None:
         logger.warning("No BINABLE_API_KEY: asking Binable anonymously, at its tighter rate limits")
     # countdown_shared's retrying session: retries connection errors and 502/503/504 with backoff (never a 429).
-    session = retrying_session()
-    asyncio.run(serve(BinsProvider(session, api_key), Settings.from_env()))
+    provider = BinsProvider(retrying_session(), api_key)
+    provider.calls.watch(provider.session)
+    asyncio.run(serve(provider, Settings.from_env()))
 
 
 if __name__ == "__main__":

@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING
 from pydantic import ValidationError
 from redis.exceptions import RedisError
 
+from countdown_providers.api_calls import CallCounter
 from countdown_providers.tfl_timetable.schedule import LONDON, next_departures
 from countdown_shared.core.log_format import error_reason
 from countdown_shared.store import keys
@@ -81,6 +82,7 @@ class BankHolidayReader:
 class TflTimetableProvider:
     """Each TfL stop's next timetabled departures, from its lines' timetables, fetched once a day."""
 
+    id = "tfl-timetable"
     name = keys.TFL
     ttl_s = keys.TIMETABLE_TTL_S
     interval_s = 15 * 60
@@ -93,6 +95,7 @@ class TflTimetableProvider:
     ) -> None:
         """Ask TfL through `source`, and the store for bank holidays through `holidays`; `now` is for the tests."""
         self.source = source
+        self.calls = CallCounter()
         self.holiday_reader = holidays
         self.now = now
         # NaPTAN id -> the stop TfL resolved it to (its lines).

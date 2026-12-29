@@ -6,6 +6,9 @@ new postcode: `v1:location:changed`), runs one early, and SIGINT/SIGTERM let the
 provider that `announces` publishes on that channel after writing a batch it says has news in it (see
 provider.Provider).
 
+After each cycle a provider says how it is (state.py), if it's been given a publisher: how long the cycle took, how many
+subscriptions it has and how its API is.
+
 Nothing in a cycle crashes the process: a failed batch is logged and skipped (its keys just expire), and an unreachable
 Redis is logged and tried again on the next tick.
 
@@ -26,6 +29,7 @@ from typing import TYPE_CHECKING, cast
 from redis.exceptions import RedisError
 
 from countdown_providers.sharding import Shard
+from countdown_providers.state import state_after
 from countdown_shared.core.log_format import error_reason, without_text
 from countdown_shared.store import keys
 
@@ -37,6 +41,7 @@ if TYPE_CHECKING:
     from redis.asyncio.client import Pipeline
 
     from countdown_providers.config import Settings
+    from countdown_providers.mqtt import StatePublisher
     from countdown_providers.provider import Provider
 
 logger = logging.getLogger(__name__)
@@ -64,7 +69,7 @@ def next_tick(now: float, interval_s: float) -> float:
 class ProviderRunner:
     """Runs `provider` against `redis` (made with decode_responses=True) until stop() is called."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 -- the shard, the clock and the publisher are each one's own
         self,
         provider: Provider,
         redis: Redis,
@@ -72,16 +77,21 @@ class ProviderRunner:
         shard: Shard | None = None,
         batch_size: int | None = None,
         clock: Callable[[], float] = time.time,
+        publisher: StatePublisher | None = None,
     ) -> None:
         """Fetch `shard`'s share of the ids (all of them by default), `batch_size` at a time; `clock` is for tests.
 
-        The batch size is, by default, the provider's own `batch_size` if it has one, else DEFAULT_BATCH_SIZE.
+        The batch size is, by default, the provider's own `batch_size` if it has one, else DEFAULT_BATCH_SIZE. After
+        each cycle `publisher`, if any, is told how the provider is.
         """
         self.provider = provider
         self.redis = redis
         self.shard = shard or Shard()
         self.batch_size = batch_size or getattr(provider, "batch_size", DEFAULT_BATCH_SIZE)
         self.clock = clock
+        self.publisher = publisher
+        # How many ids of this shard the provider covers, as of this cycle; None if they couldn't be read.
+        self._subscriptions: int | None = None
         self.names_ids = provider.name in NAMED_SOURCES
         # What wakes a cycle early: subscription changes (unless it has fixed_ids, which they can't change), and any
         # channel the provider asks for (wakes_on).
@@ -124,6 +134,8 @@ class ProviderRunner:
         wanted = await self._wanted()
         # Sorted so batches (and logs) come out the same each cycle.
         mine = sorted(item_id for item_id in wanted if self.shard.owns(item_id))
+        covers = getattr(self.provider, "covers", None)
+        self._subscriptions = len(mine) if covers is None else sum(map(covers, mine))
         written = 0
         for batch in batched(mine, self.batch_size, strict=False):
             # Asked to stop: what's written stands, and the rest waits for the next start. Only a provider whose
@@ -196,12 +208,40 @@ class ProviderRunner:
 
     async def _try_cycle(self) -> None:
         """Run a cycle, logging rather than raising if Redis can't be reached (the next tick tries again)."""
+        ran_at = self.clock()
+        self._subscriptions = None
         try:
             await self.run_cycle()
         except RedisError as e:
             # A failed pipeline's text quotes its commands, each key and value: a place's, only by its reason.
             reason = e if self.names_ids else error_reason(e)
             logger.warning("%s: couldn't reach Redis (%s); trying again next tick", self.provider.name, reason)
+        self._say_how_it_is(ran_at)
+
+    def _say_how_it_is(self, ran_at: float) -> None:
+        """Publish how the provider is after the cycle that began at `ran_at`. Never waits and never raises.
+
+        Not after a cycle that couldn't read its subscriptions: it fetched nothing, and what was said last stands.
+        """
+        if self.publisher is None or self._subscriptions is None:
+            return
+        try:
+            ended = self.clock()
+            interval_s = self.provider.interval_s
+            always_runs = getattr(self.provider, "fixed_ids", None) is not None
+            self.publisher.publish(
+                state_after(
+                    self.provider,
+                    self.shard,
+                    subscriptions=None if always_runs else self._subscriptions,
+                    ran_at=ran_at,
+                    ended=ended,
+                    interval_s=interval_s,
+                    next_run=next_tick(ended, interval_s),
+                )
+            )
+        except Exception as e:  # noqa: BLE001 -- the next cycle matters more
+            logger.warning("%s: couldn't say how it is: %s", self.provider.name, error_reason(e))
 
     async def _wait_for_next_cycle(self) -> None:
         """Sleep until the next tick, or until a subscription change or stop() if sooner."""
@@ -252,7 +292,8 @@ async def serve_all(providers: Sequence[Provider], settings: Settings, *, redis:
     """
     if redis is None:
         redis = settings.redis()
-    runners = [ProviderRunner(provider, redis, shard=settings.shard) for provider in providers]
+    publisher = settings.state_publisher()
+    runners = [ProviderRunner(provider, redis, shard=settings.shard, publisher=publisher) for provider in providers]
 
     def stop() -> None:
         for runner in runners:

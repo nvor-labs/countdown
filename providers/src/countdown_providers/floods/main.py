@@ -27,6 +27,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
+from countdown_providers.api_calls import CallCounter
 from countdown_providers.config import Settings
 from countdown_providers.locations.reader import LocationReader
 from countdown_providers.runner import serve
@@ -77,6 +78,7 @@ def fetch_flood_areas(session: requests.Session, latitude: float, longitude: flo
 class FloodsProvider:
     """Flood warnings near the subscribed UK postcodes, from the Environment Agency (keyless, so no API key)."""
 
+    id = "floods"
     name = keys.POSTCODE
     ttl_s = keys.FLOODS_TTL_S
     # The EA updates its warnings every 15 minutes; asking every 5 shows a change within 5 minutes of it.
@@ -96,12 +98,17 @@ class FloodsProvider:
         """
         self.session = session
         self.locations = locations
+        self.calls = CallCounter()
         self.now = now
         # Postcode -> (when they were asked for, where it was then, and the ids of the flood areas within RADIUS_KM of
         # it). Only grows (a few hundred bytes each), like provider-locations' own.
         self.areas: dict[str, tuple[datetime, tuple[float, float], frozenset[str]]] = {}
         # When the warnings in force were last asked for, and what they were (None if the EA couldn't be asked).
         self.in_force: tuple[datetime, FloodWarningsResponse | None] | None = None
+
+    def covers(self, item_id: str) -> bool:
+        """Whether it's a UK postcode: the Environment Agency has no warnings for any other."""
+        return FULL_POSTCODE.fullmatch(item_id) is not None
 
     def output_key(self, item_id: str) -> str:
         """Write to `v1:notices:floods:<place>`."""
@@ -110,7 +117,7 @@ class FloodsProvider:
     async def fetch(self, ids: list[str]) -> dict[str, StoredFloods]:
         """Fetch the warnings near each UK postcode, leaving out (and logging) any that fail or that can't be placed."""
         # Anything else (a Norwegian postcode) is another provider's.
-        postcodes = [postcode for postcode in ids if FULL_POSTCODE.fullmatch(postcode)]
+        postcodes = [postcode for postcode in ids if self.covers(postcode)]
         places = await self.locations.places(postcodes, notices="flood warnings")
         if not places:
             return {}
@@ -172,7 +179,9 @@ def main() -> None:
     redis = settings.redis()
     # countdown_shared's retrying session: retries connection errors and 502/503/504 with backoff.
     session = retrying_session()
-    asyncio.run(serve(FloodsProvider(session, LocationReader(redis)), settings, redis=redis))
+    provider = FloodsProvider(session, LocationReader(redis))
+    provider.calls.watch(session)
+    asyncio.run(serve(provider, settings, redis=redis))
 
 
 if __name__ == "__main__":
