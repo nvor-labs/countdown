@@ -190,10 +190,12 @@ retained, kept for 7 days). It never says what was fetched: no subscribed id, pl
   aren't counted.
 - **Backing off** is an API that asked to be left alone: until the 429's Retry-After has passed, or until the next cycle
   if it had none. `bins`, `developer`, `entur-situations`, `music` and `parcel` slow down by themselves, and say until
-  when. A call that works ends it.
+  when. A call that works ends it. `bikes` reads eight systems, and backs off only while every one it would read now
+  has asked for that, until the first may be asked again.
 - **Asleep** is 0 subscriptions. A provider for one country counts only its own of `v1:sub:postcode` (`covers`). One with
   `fixed_ids` always runs, and has no number.
 - A cycle that couldn't read its subscriptions from Redis says nothing.
+- `bikes` does the same in Go (`bikes/state.go`).
 
 A process that runs several providers says how each is, by its own ID: `tfl` and `tfl-timetable`; `tfl-lines`,
 `tfl-stations`, `tfl-roads` and `tfl-network` (`tfl-notices`); `mta` and `mta-alerts`. With more than one shard the ID

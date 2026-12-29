@@ -33,7 +33,7 @@ func londonCycle(t *testing.T, position string) countdownapi.StoredBikes {
 	t.Helper()
 	rdb := newFakeStore(position)
 	p, _ := newTestProvider(t, rdb, newFeedServer(t), sixPM)
-	if err := p.cycle(context.Background()); err != nil {
+	if _, err := p.cycle(context.Background()); err != nil {
 		t.Fatalf("cycle: %v", err)
 	}
 	return rdb.value(t, position)
@@ -107,7 +107,7 @@ func TestOnlyTfLIsSentTheAppKeyAndNoLogHasIt(t *testing.T) {
 	feeds.fail("tfl_london")
 	p, logs := newTestProvider(t, newFakeStore(trafalgarSquare), feeds, sixPM)
 
-	if err := p.cycle(context.Background()); err != nil {
+	if _, err := p.cycle(context.Background()); err != nil {
 		t.Fatalf("cycle: %v", err)
 	}
 
@@ -148,13 +148,13 @@ func TestAnEmptyAnswerFromTfLKeepsTheLastDocks(t *testing.T) {
 	rdb := newFakeStore(trafalgarSquare)
 	feeds := newFeedServer(t)
 	p, _ := newTestProvider(t, rdb, feeds, sixPM)
-	if err := p.cycle(context.Background()); err != nil {
+	if _, err := p.cycle(context.Background()); err != nil {
 		t.Fatalf("cycle: %v", err)
 	}
 
 	feeds.answer("tfl_london", "[]")
 	p.now = func() time.Time { return sixPM.Add(time.Minute) }
-	if err := p.cycle(context.Background()); err != nil {
+	if _, err := p.cycle(context.Background()); err != nil {
 		t.Fatalf("cycle: %v", err)
 	}
 

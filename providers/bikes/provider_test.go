@@ -27,6 +27,8 @@ var sixPM = time.Date(2026, 12, 11, 18, 0, 0, 0, time.UTC)
 
 const testAppKey = "tfl-app-key"
 
+const grunerlokka = "59.9227,10.7586"
+
 type written struct {
 	value []byte
 	ttl   time.Duration
@@ -238,7 +240,7 @@ func TestACycleWritesTheFixture(t *testing.T) {
 	feeds := newFeedServer(t)
 	p, logs := newTestProvider(t, rdb, feeds, sixPM)
 
-	if err := p.cycle(context.Background()); err != nil {
+	if _, err := p.cycle(context.Background()); err != nil {
 		t.Fatalf("cycle: %v", err)
 	}
 
@@ -269,7 +271,7 @@ func TestEnturAndOsloBysykkelAreToldWhoIsAsking(t *testing.T) {
 	feeds := newFeedServer(t)
 	p, _ := newTestProvider(t, newFakeStore("59.9227,10.7586"), feeds, sixPM)
 
-	if err := p.cycle(context.Background()); err != nil {
+	if _, err := p.cycle(context.Background()); err != nil {
 		t.Fatalf("cycle: %v", err)
 	}
 
@@ -301,7 +303,7 @@ func TestAGBFS11SystemCountsItsEbikesWhereItSaysHowMany(t *testing.T) {
 	rdb := newFakeStore(downtownLA)
 	p, _ := newTestProvider(t, rdb, newFeedServer(t), sixPM)
 
-	if err := p.cycle(context.Background()); err != nil {
+	if _, err := p.cycle(context.Background()); err != nil {
 		t.Fatalf("cycle: %v", err)
 	}
 
@@ -332,17 +334,16 @@ func TestAGBFS11SystemCountsItsEbikesWhereItSaysHowMany(t *testing.T) {
 }
 
 func TestASystemThatFailsKeepsItsLastReadUntilTheTTL(t *testing.T) {
-	const grunerlokka = "59.9227,10.7586"
 	rdb := newFakeStore(grunerlokka)
 	feeds := newFeedServer(t)
 	p, logs := newTestProvider(t, rdb, feeds, sixPM)
-	if err := p.cycle(context.Background()); err != nil {
+	if _, err := p.cycle(context.Background()); err != nil {
 		t.Fatalf("cycle: %v", err)
 	}
 
 	feeds.fail("voioslo")
 	p.now = func() time.Time { return sixPM.Add(time.Minute) }
-	if err := p.cycle(context.Background()); err != nil {
+	if _, err := p.cycle(context.Background()); err != nil {
 		t.Fatalf("cycle: %v", err)
 	}
 	value := rdb.value(t, grunerlokka)
@@ -358,7 +359,7 @@ func TestASystemThatFailsKeepsItsLastReadUntilTheTTL(t *testing.T) {
 
 	later := sixPM.Add(time.Minute + keys.BikesTTL)
 	p.now = func() time.Time { return later }
-	if err := p.cycle(context.Background()); err != nil {
+	if _, err := p.cycle(context.Background()); err != nil {
 		t.Fatalf("cycle: %v", err)
 	}
 	value = rdb.value(t, grunerlokka)
@@ -376,7 +377,7 @@ func TestSystemsFarFromEveryPositionAreReadHourly(t *testing.T) {
 	cycleAt := func(at time.Time) []string {
 		t.Helper()
 		p.now = func() time.Time { return at }
-		if err := p.cycle(context.Background()); err != nil {
+		if _, err := p.cycle(context.Background()); err != nil {
 			t.Fatalf("cycle: %v", err)
 		}
 		return feeds.systemsAsked()
@@ -402,7 +403,7 @@ func TestACycleWithNoPositionsReadsNoFeeds(t *testing.T) {
 	feeds := newFeedServer(t)
 	p, _ := newTestProvider(t, rdb, feeds, sixPM)
 
-	if err := p.cycle(context.Background()); err != nil {
+	if _, err := p.cycle(context.Background()); err != nil {
 		t.Fatalf("cycle: %v", err)
 	}
 
@@ -415,7 +416,7 @@ func TestACycleSkipsAMemberThatIsntAPosition(t *testing.T) {
 	rdb := newFakeStore("north,west", "59.9227,10.7586")
 	p, logs := newTestProvider(t, rdb, newFeedServer(t), sixPM)
 
-	if err := p.cycle(context.Background()); err != nil {
+	if _, err := p.cycle(context.Background()); err != nil {
 		t.Fatalf("cycle: %v", err)
 	}
 
@@ -436,7 +437,7 @@ func TestACycleReturnsRedisErrorsWithoutThePositions(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			p, _ := newTestProvider(t, rdb, newFeedServer(t), sixPM)
 
-			err := p.cycle(context.Background())
+			_, err := p.cycle(context.Background())
 
 			if !errors.Is(err, down) {
 				t.Errorf("want an error wrapping %v, got %v", down, err)
@@ -477,7 +478,7 @@ func TestASystemWithNothingIsReadAgainNextCycle(t *testing.T) {
 		data, _ := os.ReadFile("testdata" + file)
 		_, _ = w.Write(bytes.ReplaceAll(data, []byte("{{base}}"), []byte(feeds.URL)))
 	})
-	if err := p.cycle(context.Background()); err != nil {
+	if _, err := p.cycle(context.Background()); err != nil {
 		t.Fatalf("cycle: %v", err)
 	}
 	feeds.systemsAsked()
@@ -488,7 +489,7 @@ func TestASystemWithNothingIsReadAgainNextCycle(t *testing.T) {
 	}
 
 	p.now = func() time.Time { return sixPM.Add(time.Minute) }
-	if err := p.cycle(context.Background()); err != nil {
+	if _, err := p.cycle(context.Background()); err != nil {
 		t.Fatalf("cycle: %v", err)
 	}
 
@@ -507,7 +508,7 @@ func TestASystemThatAsksForPatienceIsLeftUntilItSaysSo(t *testing.T) {
 	cycleAt := func(at time.Time) []string {
 		t.Helper()
 		p.now = func() time.Time { return at }
-		if err := p.cycle(context.Background()); err != nil {
+		if _, err := p.cycle(context.Background()); err != nil {
 			t.Fatalf("cycle: %v", err)
 		}
 		return feeds.systemsAsked()
