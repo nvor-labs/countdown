@@ -166,7 +166,10 @@ Logs are JSON lines on stderr; `LOG_LEVEL=debug` shows each cycle.
 | `TFL_APP_KEY` | none | TfL providers and `bikes` only |
 | `SWIFTLY_API_KEY` | none | `lametro` only; without it, nothing is written |
 | `BROKER_INTERNAL_URL` | `http://127.0.0.1:5001` | the broker's internal API, for the providers that ask it (below) |
-| `INTERNAL_API_TOKEN` | none | those providers only; without it their calls to the broker fail |
+| `INTERNAL_API_TOKEN` | none | those providers only: the token they share with the broker. Without it and the two below, their calls to the broker fail |
+| `OAUTH_TOKEN_URL`, `OAUTH_CLIENT_ID` | none | those providers only: Pocket ID's token endpoint and the provider's client there. With both, it calls the broker with a token from Pocket ID ([below](#the-token-a-call-carries)) |
+| `OAUTH_AUDIENCE` | none | what that token is for: the broker's internal API |
+| `OAUTH_SA_TOKEN_PATH` | `/var/run/secrets/tokens/pocket-id` | the pod's ServiceAccount token, which it shows Pocket ID |
 | `LOG_LEVEL` | `info` | |
 
 ## The broker's internal API
@@ -175,8 +178,8 @@ A provider that needs what only the broker has (a device's Spotify token, a hous
 track) asks countdown-server's internal API, `/internal/providers/*`, with `countdown_providers/broker.py`'s
 `InternalClient`: the same client, methods and error as countdown-server's `broker/providers/internal_client.py`, so a
 provider moved here keeps its calls. Make it with `Settings.from_env().broker()`, from `BROKER_INTERNAL_URL` (the
-broker serves `/internal/*` alone on its port 5001, `http://countdown-server:5001` on the cluster) and
-`INTERNAL_API_TOKEN` (`Authorization: Bearer`).
+broker serves `/internal/*` alone on its port 5001, `http://countdown-server:5001` on the cluster) and the settings for
+[the token a call carries](#the-token-a-call-carries).
 
 - `get_json(path)` and `post_json(path, body)` return the answer's JSON object; `delete(path)` returns nothing. `path`
   is absolute (`/internal/providers/...`).
@@ -188,25 +191,69 @@ broker serves `/internal/*` alone on its port 5001, `http://countdown-server:500
   broker's JSON answer if it had one (`not_linked`, say), to tell failures apart. Its text has only the method and the
   status, and it isn't chained to the requests error (whose text has the URL), so it's safe to log, traceback and all.
   The client logs only a GET's retries, likewise. Never log a path (it can name a device), the token or an answer.
-- Without a token, every call raises `InternalApiError` before sending anything, and the provider's keys aren't written;
-  `has_token` says so, for its `main()` to warn at start. It must still start (the image's smoke test runs every
-  provider with an empty `INTERNAL_API_TOKEN`), so don't exit.
+- With neither token set up (no `INTERNAL_API_TOKEN`, and not both `OAUTH_TOKEN_URL` and `OAUTH_CLIENT_ID`), every call
+  raises `InternalApiError` before sending anything, and the provider's keys aren't written; `has_token` says so, for
+  its `main()` to warn at start. It must still start (the image's smoke test runs every provider with an empty
+  `INTERNAL_API_TOKEN` and no ServiceAccount token), so don't exit.
 
-Such a provider's Deployment in [cluster](https://github.com/nvor-labs/cluster) reads the Secret `internal`
-(`INTERNAL_API_TOKEN`, from OpenBao's `countdown/<environment>/internal#api_token`, the same as the broker's), and the
-others' don't. To check on the host that the broker answers (401 without the token, 503 if its own token isn't set):
+To check on the host that the broker answers (401 without a token, 503 if it has nothing set to check one against):
 
 ```sh
 sudo k3s kubectl -n countdown exec deploy/provider-glow -- python -c \
   'import requests; print(requests.get("http://countdown-server:5001/internal/providers/glow/targets", timeout=5).status_code)'
 ```
 
+### The token a call carries
+
+Every call is sent with `Authorization: Bearer <token>`. There are two tokens it can be, and a provider can have both.
+
+**The shared token**, `INTERNAL_API_TOKEN`. One secret that the broker and all five providers have: their Deployments
+in [cluster](https://github.com/nvor-labs/cluster) read the Secret `internal` (from OpenBao's
+`countdown/<environment>/internal#api_token`, the same as the broker's), and the others' don't. The broker can't tell
+one provider from another by it.
+
+**A token from Pocket ID.** With `OAUTH_TOKEN_URL` and `OAUTH_CLIENT_ID` set, a provider gets an OAuth access token
+from its environment's Pocket ID and calls the broker with that (`countdown_providers/oauth.py`'s
+`FederatedTokenProvider`). It has no secret for this:
+
+1. In the cluster, the provider's pod has a ServiceAccount of its own, and a token for that account, made out to
+   Pocket ID, in the file `/var/run/secrets/tokens/pocket-id` (a projected volume, mounted read-only). The kubelet
+   writes a new one before the old one expires, so the provider reads the file each time it needs the token.
+   `OAUTH_SA_TOKEN_PATH` names another file.
+2. The provider posts it to `OAUTH_TOKEN_URL` as the proof that it is the client `OAUTH_CLIENT_ID` (the
+   `client_credentials` grant, the ServiceAccount token as its `client_assertion`), and asks for a token for
+   `OAUTH_AUDIENCE`, the broker's internal API. Pocket ID knows the client by its ServiceAccount, checks the token with
+   the cluster's public key, and answers with an access token that lasts about an hour.
+3. The provider keeps that one until a minute before it expires. The broker checks it, and that its client is the one
+   set for the provider whose route is called: `glow`'s can't read what `music` gets.
+
+**When the shared token is used anyway.** A provider with both calls with the token from Pocket ID, and makes a call
+with `INTERNAL_API_TOKEN` in two cases only:
+
+- Pocket ID gave it no token: it couldn't be reached, it refused, or the ServiceAccount token couldn't be read.
+- The broker answered 401 to the token, and 401 again to a new one. A broker that doesn't take these tokens yet answers
+  so, which is why the settings can reach the providers before the broker has its own.
+
+Each time, a warning says why (the same one at most every five minutes). With no `INTERNAL_API_TOKEN` to fall back on,
+the call fails.
+
+It never falls back on a 403 or a 503. A 403 says the token checks out but its client isn't the one the broker has for
+that provider: a mistake in the settings, which has to show. A 503 says the internal API is off (the broker has nothing
+set to check a token against) or the broker is restarting, and the shared token would fare no better.
+
+**Nothing changes until the settings are there.** Unless both `OAUTH_TOKEN_URL` and `OAUTH_CLIENT_ID` are set, every
+call goes with `INTERNAL_API_TOKEN` as it always did, and Pocket ID is never asked. So a release with this code changes
+nothing by itself. The tokens are switched on in cluster, one environment at a time, by giving the five providers the
+settings, the ServiceAccount and its token together: `tests/test_cluster_manifests.py` checks that each has all of
+that or none of it, and that no other provider or renderer has any.
+
 ## The broker's providers
 
 `glow`, `nrk`, `developer`, `parcel` and `music` were countdown-server's, and are the ones that ask its internal API. A
 cycle makes several requests per device, each allowed 10 s, and SIGTERM lets it finish, so their Deployments have a
 grace period of 60 s. To run one locally, set `INTERNAL_API_TOKEN` (and `BROKER_INTERNAL_URL` if the broker's internal
-API isn't on `127.0.0.1:5001`) and run `uv run countdown-provider-<name>`.
+API isn't on `127.0.0.1:5001`) and run `uv run countdown-provider-<name>`. Leave the `OAUTH_` settings unset there:
+outside the cluster there is no ServiceAccount token to show Pocket ID.
 
 ## Sharding
 
@@ -264,7 +311,8 @@ namespace `countdown`, from [cluster](https://github.com/nvor-labs/cluster)'s `c
 `prod/countdown/kustomization.yaml`. Argo CD starts and upgrades them when a pull request that moves the version is
 merged there. They need Redis (`redis:6379` in the namespace), `REDIS_PASSWORD` and `TFL_APP_KEY` (the Secrets `redis`
 and `tfl`, from OpenBao), and the broker writing subscriptions (including `v1:sub:postcode`). Those that ask the
-broker's internal API need it on `countdown-server:5001` too, and `INTERNAL_API_TOKEN` (the Secret `internal`). A
+broker's internal API need it on `countdown-server:5001` too, and [a token for it](#the-token-a-call-carries):
+`INTERNAL_API_TOKEN` (the Secret `internal`), or one from Pocket ID once cluster has set them up for it. A
 provider fetches as it starts, so its keys appear within seconds. To check, on the host:
 
 ```sh

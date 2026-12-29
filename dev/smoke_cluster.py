@@ -5,6 +5,18 @@ image `<name>:ci`: the manifests' commands, settings, lockdown and limits, with 
 start its loop, keep going without a restart, and exit with 0 on SIGTERM. The render pool gets a Redis (REDIS_IMAGE)
 too, and must draw a screen that's in it and no other.
 
+A provider that asks the broker's internal API has up to two tokens to call it with in the cluster, and neither here:
+
+- INTERNAL_API_TOKEN, from the Secret `internal`: empty, like every stand-in.
+- An OAuth token from Pocket ID, which it gets by showing its pod's ServiceAccount token. The kubelet keeps that one in
+  a folder mounted in the pod (a projected volume, read-only), and the OAUTH_ settings say where it is and where to
+  trade it. The settings are passed on as they are, so the provider sets itself up as it does in the cluster. The folder
+  is mounted read-only too, but empty: nothing here can make a token that Pocket ID would take, and the test's network
+  has no way out to Pocket ID anyway.
+
+So it has nothing to call the broker with: a call fails before anything is sent, as it does in the cluster when
+Pocket ID gives no token and INTERNAL_API_TOKEN isn't set. It must still start and keep going.
+
 The manifests are read from a checkout of cluster in `cluster/`, or in CLUSTER_DIR, with kubectl.
 """
 
@@ -140,10 +152,16 @@ def run_args(workload: Manifest, pod: str, image: str, secrets: dict[str, dict[s
         args.append(f"--stop-timeout={spec['terminationGracePeriodSeconds']}")
     volumes = {volume["name"]: volume for volume in spec.get("volumes", [])}
     for mount in container.get("volumeMounts", []):
-        if "emptyDir" not in volumes[mount["name"]]:
-            message = f"{pod}: can't give it the volume {volumes[mount['name']]}"
-            raise ValueError(message)
-        args.append(f"--tmpfs={mount['mountPath']}")
+        match volumes[mount["name"]]:
+            case {"emptyDir": _}:
+                args.append(f"--tmpfs={mount['mountPath']}")
+            # A ServiceAccount token and nothing else: the one a provider shows Pocket ID. Its folder is there, which
+            # nothing can write to, as in the cluster, but with no token in it (see the top of this file).
+            case {"projected": {"sources": [{"serviceAccountToken": _}]}}:
+                args.append(f"--tmpfs={mount['mountPath']}:ro")
+            case volume:
+                message = f"{pod}: can't give it the volume {volume}"
+                raise ValueError(message)
     args += [f"--env={name}={value}" for name, value in environment(container, pod, secrets).items()]
     # Kubernetes' command replaces the image's entrypoint, and its args the image's command.
     command = container.get("command", [])
