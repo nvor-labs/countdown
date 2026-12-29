@@ -9,6 +9,8 @@ from redis.asyncio import Redis
 
 from countdown_providers.broker import DEFAULT_URL as DEFAULT_BROKER_INTERNAL_URL
 from countdown_providers.broker import InternalClient
+from countdown_providers.oauth import DEFAULT_SA_TOKEN_PATH as DEFAULT_OAUTH_SA_TOKEN_PATH
+from countdown_providers.oauth import FederatedTokenProvider
 from countdown_providers.sharding import Shard
 
 if TYPE_CHECKING:
@@ -26,7 +28,7 @@ SYNC_REDIS_TIMEOUT_S = 5
 
 @dataclass(frozen=True)
 class Settings:
-    """REDIS_URL, REDIS_PASSWORD, SHARD_INDEX and SHARD_COUNT; BROKER_INTERNAL_URL and INTERNAL_API_TOKEN."""
+    """REDIS_URL, REDIS_PASSWORD, SHARD_INDEX and SHARD_COUNT; BROKER_INTERNAL_URL, INTERNAL_API_TOKEN and OAUTH_*."""
 
     redis_url: str = DEFAULT_REDIS_URL
     # Separate from the URL so the secret needn't be spliced into one. None: the URL's own, or none.
@@ -36,6 +38,15 @@ class Settings:
     # those get the token, so it is optional here: without it their calls fail, and nothing else minds.
     broker_internal_url: str = DEFAULT_BROKER_INTERNAL_URL
     internal_api_token: str | None = field(default=None, repr=False)
+    # For calling it with an OAuth access token from Pocket ID instead (oauth.FederatedTokenProvider): Pocket ID's
+    # token endpoint, the pod's client there, the audience to ask for (the broker's internal API; without one the
+    # token is made out to the client itself) and where the pod's ServiceAccount token for Pocket ID is mounted.
+    # None of them is a secret. Only the providers that ask the broker get them, and only with the first two set is an
+    # OAuth token used.
+    oauth_token_url: str | None = None
+    oauth_client_id: str | None = None
+    oauth_audience: str | None = None
+    oauth_sa_token_path: str = DEFAULT_OAUTH_SA_TOKEN_PATH
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> Settings:
@@ -46,6 +57,10 @@ class Settings:
             shard=Shard(int(env.get("SHARD_INDEX") or 0), int(env.get("SHARD_COUNT") or 1)),
             broker_internal_url=env.get("BROKER_INTERNAL_URL") or DEFAULT_BROKER_INTERNAL_URL,
             internal_api_token=env.get("INTERNAL_API_TOKEN") or None,
+            oauth_token_url=env.get("OAUTH_TOKEN_URL") or None,
+            oauth_client_id=env.get("OAUTH_CLIENT_ID") or None,
+            oauth_audience=env.get("OAUTH_AUDIENCE") or None,
+            oauth_sa_token_path=env.get("OAUTH_SA_TOKEN_PATH") or DEFAULT_OAUTH_SA_TOKEN_PATH,
         )
 
     def redis(self, *, decode_responses: bool = True) -> Redis:
@@ -86,9 +101,19 @@ class Settings:
         return SyncRedis.from_url(self.redis_url, **options)
 
     def broker(self) -> InternalClient:
-        """Make a client for the broker's internal API. Nothing is sent until a call, so this never fails.
+        """Make a client for the broker's internal API. Nothing is read or sent until a call, so this never fails.
 
-        Without INTERNAL_API_TOKEN every call raises InternalApiError before sending anything; a provider that needs
-        the broker checks `has_token` in its main() to say so at start.
+        With OAUTH_TOKEN_URL and OAUTH_CLIENT_ID its calls go with an OAuth token from Pocket ID, and with
+        INTERNAL_API_TOKEN, if that is set too, only when Pocket ID gives none or the broker refuses it. Otherwise
+        they go with INTERNAL_API_TOKEN, as before. With neither, every call raises InternalApiError before sending
+        anything; a provider that needs the broker checks `has_token` in its main() to say so at start.
         """
-        return InternalClient(self.broker_internal_url, self.internal_api_token)
+        token_provider = None
+        if self.oauth_token_url and self.oauth_client_id:
+            token_provider = FederatedTokenProvider(
+                self.oauth_token_url,
+                self.oauth_client_id,
+                self.oauth_audience,
+                self.oauth_sa_token_path,
+            )
+        return InternalClient(self.broker_internal_url, self.internal_api_token, token_provider=token_provider)
