@@ -6,6 +6,11 @@ import pytest
 import smoke_cluster
 
 SECRETS = {"redis": {"REDIS_PASSWORD": "ci"}, "internal": {"INTERNAL_API_TOKEN": ""}}
+# The ServiceAccount token a provider shows Pocket ID, as cluster mounts it.
+TOKEN = {
+    "serviceAccountToken": {"audience": "https://id.countdown.build", "expirationSeconds": 3600, "path": "pocket-id"}
+}
+TOKEN_MOUNT = {"name": "pocket-id-token", "mountPath": "/var/run/secrets/tokens", "readOnly": True}
 
 
 def workload(kind="Deployment", name="provider-weather", **spec):
@@ -62,6 +67,29 @@ def test_a_pods_own_settings_are_carried_over():
         "--entrypoint=python",
     } <= set(args)
     assert args[-3:] == ["countdown-providers:ci", "-m", "module"]
+
+
+def test_a_token_for_pocket_id_gets_its_folder_read_only_and_empty_and_its_settings_as_they_are():
+    manifest = workload(name="provider-glow")
+    spec = smoke_cluster.pod_spec(manifest)
+    spec["serviceAccountName"] = "provider-glow"
+    spec["volumes"].append({"name": "pocket-id-token", "projected": {"sources": [TOKEN]}})
+    [container] = spec["containers"]
+    container["volumeMounts"].append(TOKEN_MOUNT)
+    container["env"].append({"name": "OAUTH_SA_TOKEN_PATH", "value": "/var/run/secrets/tokens/pocket-id"})
+    args = run(manifest)
+    assert [arg for arg in args if arg.startswith("--tmpfs=")] == ["--tmpfs=/tmp", "--tmpfs=/var/run/secrets/tokens:ro"]
+    assert "--env=OAUTH_SA_TOKEN_PATH=/var/run/secrets/tokens/pocket-id" in args
+
+
+@pytest.mark.parametrize("sources", [[], [{"secret": {"name": "internal"}}], [TOKEN, {"secret": {"name": "internal"}}]])
+def test_a_projected_volume_with_anything_but_one_service_account_token_is_an_error(sources):
+    manifest = workload()
+    spec = smoke_cluster.pod_spec(manifest)
+    spec["volumes"].append({"name": "pocket-id-token", "projected": {"sources": sources}})
+    spec["containers"][0]["volumeMounts"].append(TOKEN_MOUNT)
+    with pytest.raises(ValueError, match=r"^pod: can't give it the volume "):
+        run(manifest)
 
 
 @pytest.mark.parametrize(
