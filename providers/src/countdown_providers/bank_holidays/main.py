@@ -16,6 +16,7 @@ import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from countdown_providers.api_calls import CallCounter
 from countdown_providers.config import Settings
 from countdown_providers.runner import serve
 from countdown_shared.core.http_session import DEFAULT_TIMEOUT, retrying_session
@@ -38,6 +39,7 @@ UK = "uk"
 class BankHolidaysProvider:
     """gov.uk's bank holidays (keyless), every division's, for every screen."""
 
+    id = "bank-holidays"
     # Not a subscription source (it has fixed_ids): only its name in the logs.
     name = "bank-holidays"
     fixed_ids = (UK,)
@@ -49,6 +51,7 @@ class BankHolidaysProvider:
     def __init__(self, session: requests.Session, now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
         """Ask gov.uk through `session`; `now` stamps fetched_at (a parameter for the tests)."""
         self.session = session
+        self.calls = CallCounter()
         self.now = now
 
     def output_key(self, item_id: str) -> str:  # noqa: ARG002 -- one key for its one id
@@ -79,8 +82,9 @@ def main() -> None:
     """Run the `countdown-provider-bank-holidays` console script. gov.uk needs no key."""
     configure_logging()
     # countdown_shared's retrying session: retries connection errors and 502/503/504 with backoff.
-    session = retrying_session()
-    asyncio.run(serve(BankHolidaysProvider(session), Settings.from_env()))
+    provider = BankHolidaysProvider(retrying_session())
+    provider.calls.watch(provider.session)
+    asyncio.run(serve(provider, Settings.from_env()))
 
 
 if __name__ == "__main__":

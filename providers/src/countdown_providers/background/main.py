@@ -41,6 +41,7 @@ from countdown_api.models import (
     StoredForecast,
     StoredMetOfficeWarnings,
 )
+from countdown_providers.api_calls import CallCounter
 from countdown_providers.background import logic
 from countdown_providers.background.logic import Context, Place
 from countdown_providers.config import Settings
@@ -67,6 +68,7 @@ INTERVAL_S = 300
 class BackgroundProvider:
     """Makes each place's due background, a place at a time."""
 
+    id = "background"
     name = keys.BACKGROUND
     # Renewed with each picture written to the day's list.
     ttl_s = keys.BACKGROUND_TTL_S
@@ -90,6 +92,8 @@ class BackgroundProvider:
         self.redis = redis
         self.pictures = pictures
         self.models = models
+        # Stays at 0: it only asks a model, which isn't counted (see api_calls).
+        self.calls = CallCounter()
         self.now = now
 
     def output_key(self, item_id: str) -> str:

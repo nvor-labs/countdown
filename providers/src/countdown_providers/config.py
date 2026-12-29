@@ -1,5 +1,6 @@
 """The settings every provider reads from its environment. A provider's own (TFL_APP_KEY...) are read by its main()."""
 
+import logging
 import os
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -9,12 +10,15 @@ from redis.asyncio import Redis
 
 from countdown_providers.broker import DEFAULT_URL as DEFAULT_BROKER_INTERNAL_URL
 from countdown_providers.broker import InternalClient
+from countdown_providers.mqtt import StatePublisher
 from countdown_providers.oauth import DEFAULT_SA_TOKEN_PATH as DEFAULT_OAUTH_SA_TOKEN_PATH
 from countdown_providers.oauth import FederatedTokenProvider
 from countdown_providers.sharding import Shard
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+
+logger = logging.getLogger(__name__)
 
 # A Redis on this machine, for development: the cluster sets REDIS_URL.
 DEFAULT_REDIS_URL = "redis://127.0.0.1:6379/0"
@@ -28,7 +32,7 @@ SYNC_REDIS_TIMEOUT_S = 5
 
 @dataclass(frozen=True)
 class Settings:
-    """REDIS_URL, REDIS_PASSWORD, SHARD_INDEX and SHARD_COUNT; BROKER_INTERNAL_URL, INTERNAL_API_TOKEN and OAUTH_*."""
+    """REDIS_*, SHARD_*, BROKER_INTERNAL_URL, INTERNAL_API_TOKEN, OAUTH_* and MQTT_*."""
 
     redis_url: str = DEFAULT_REDIS_URL
     # Separate from the URL so the secret needn't be spliced into one. None: the URL's own, or none.
@@ -47,6 +51,9 @@ class Settings:
     oauth_client_id: str | None = None
     oauth_audience: str | None = None
     oauth_sa_token_path: str = DEFAULT_OAUTH_SA_TOKEN_PATH
+    # The Mosquitto to tell how the providers are (state_publisher). Without a host they tell nobody.
+    mqtt_host: str | None = None
+    mqtt_password: str | None = field(default=None, repr=False)
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> Settings:
@@ -61,6 +68,8 @@ class Settings:
             oauth_client_id=env.get("OAUTH_CLIENT_ID") or None,
             oauth_audience=env.get("OAUTH_AUDIENCE") or None,
             oauth_sa_token_path=env.get("OAUTH_SA_TOKEN_PATH") or DEFAULT_OAUTH_SA_TOKEN_PATH,
+            mqtt_host=env.get("MQTT_HOST") or None,
+            mqtt_password=env.get("MQTT_PASSWORD") or None,
         )
 
     def redis(self, *, decode_responses: bool = True) -> Redis:
@@ -117,3 +126,15 @@ class Settings:
                 self.oauth_sa_token_path,
             )
         return InternalClient(self.broker_internal_url, self.internal_api_token, token_provider=token_provider)
+
+    def state_publisher(self) -> StatePublisher | None:
+        """Start the process's connection to Mosquitto, for how its providers are; None without a host or a password.
+
+        It connects in the background, so this never waits or fails for an unreachable Mosquitto.
+        """
+        if self.mqtt_host is None:
+            return None
+        if self.mqtt_password is None:
+            logger.warning("No MQTT_PASSWORD: Mosquitto isn't told how the providers are")
+            return None
+        return StatePublisher(self.mqtt_host, self.mqtt_password)

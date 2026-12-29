@@ -241,6 +241,18 @@ def test_after_a_429_the_cycles_later_batches_wait_too(caplog):
 
 
 @responses.activate
+def test_a_429_is_backing_off_for_the_hour_it_waits():
+    bins = provider()
+    bins.calls.watch(bins.session)
+    responses.post(BINABLE_URL, status=429)
+
+    fetch(bins, [OSLO])
+
+    assert bins.calls.end_run(NOW, NOW + timedelta(hours=12)) == ("backing_off", NOW + timedelta(hours=1))
+    assert bins.calls.counts().throttled == 1
+
+
+@responses.activate
 def test_a_failed_address_is_left_out_and_no_address_is_logged(caplog):
     responses.post(BINABLE_URL, status=500, json={"error": f"Something about {OSLO}"})
     responses.post(BINABLE_URL, json=ANSWER)

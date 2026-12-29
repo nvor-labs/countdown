@@ -564,7 +564,7 @@ def test_the_process_runs_the_four_side_by_side_on_one_connection_which_the_road
     ran = []
 
     class FakeRunner:
-        def __init__(self, provider, redis, *, shard):
+        def __init__(self, provider, redis, *, shard, publisher):
             self.provider = provider
             self.redis = redis
 

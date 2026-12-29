@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
+from countdown_providers.api_calls import CallCounter
 from countdown_providers.config import Settings
 from countdown_providers.locations.reader import LocationReader
 from countdown_providers.runner import serve
@@ -67,6 +68,7 @@ class Feed:
 class MetOfficeProvider:
     """Weather warnings for the subscribed UK postcodes, from the Met Office's regional feeds (keyless)."""
 
+    id = "met-office"
     name = keys.POSTCODE
     # Six cycles: a provider that's down shows as missing warnings within half an hour, not as old ones.
     ttl_s = keys.MET_OFFICE_TTL_S
@@ -92,6 +94,7 @@ class MetOfficeProvider:
         """
         self.session = session
         self.locations = locations
+        self.calls = CallCounter()
         self.now = now
         # Postcode -> where it was last read to be, and the Met Office region that's in: worked out again only if
         # provider-locations moves it, so region_for's warning about a place in no region it knows is logged once,
@@ -100,6 +103,10 @@ class MetOfficeProvider:
         # Region -> its feed as last fetched (or tried); at most one per region.
         self.feeds: dict[str, Feed] = {}
 
+    def covers(self, item_id: str) -> bool:
+        """Whether it's a UK postcode: the Met Office has no warnings for any other."""
+        return FULL_POSTCODE.fullmatch(item_id) is not None
+
     def output_key(self, item_id: str) -> str:
         """Write to `v1:notices:met-office:<place>`."""
         return keys.met_office(item_id)
@@ -107,7 +114,7 @@ class MetOfficeProvider:
     async def fetch(self, ids: list[str]) -> dict[str, StoredMetOfficeWarnings]:
         """Fetch the warnings for each UK postcode, leaving out (and logging) any that can't be placed or fetched."""
         # UK postcodes only: a Norwegian one ("0150") gets MET Norway's warnings instead.
-        postcodes = [postcode for postcode in ids if FULL_POSTCODE.fullmatch(postcode)]
+        postcodes = [postcode for postcode in ids if self.covers(postcode)]
         places = await self.locations.places(postcodes, notices="Met Office warnings")
         if not places:
             return {}
@@ -163,7 +170,9 @@ def main() -> None:
     redis = settings.redis()
     # countdown_shared's retrying session: retries connection errors and 502/503/504 with backoff.
     session = retrying_session()
-    asyncio.run(serve(MetOfficeProvider(session, LocationReader(redis)), settings, redis=redis))
+    provider = MetOfficeProvider(session, LocationReader(redis))
+    provider.calls.watch(session)
+    asyncio.run(serve(provider, settings, redis=redis))
 
 
 if __name__ == "__main__":

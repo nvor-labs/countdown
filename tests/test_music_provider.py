@@ -15,7 +15,7 @@ import json
 import re
 import subprocess
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock, patch
 
 import fakeredis
@@ -658,6 +658,17 @@ def test_a_429_stops_all_spotify_calls_until_retry_after(runner, clock, device, 
     recovered = FakeSpotify()
     _run(runner, recovered)
     assert any("/me/top/" in url for url, _ in recovered.gets)
+
+
+@pytest.mark.parametrize(("headers", "wait"), [({"Retry-After": "120"}, 120), ({}, main.DEFAULT_BACKOFF_S)])
+def test_a_429_is_backing_off_until_spotify_may_be_called_again(runner, provider, clock, device, headers, wait):  # noqa: PLR0913, PLR0917 -- the fixtures
+    device()
+
+    _run(runner, FakeSpotify(top_429=headers))
+
+    now = datetime.fromtimestamp(clock.now, UTC)
+    until = now + timedelta(seconds=wait)
+    assert provider.calls.end_run(now, now + timedelta(seconds=20)) == ("backing_off", until)
 
 
 def test_other_errors_are_not_treated_as_rate_limits():

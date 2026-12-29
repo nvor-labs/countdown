@@ -23,6 +23,7 @@ import re
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from countdown_providers.api_calls import CallCounter
 from countdown_providers.config import Settings
 from countdown_providers.runner import serve
 from countdown_shared.core.http_session import retrying_session
@@ -51,6 +52,7 @@ def place_id_of(location: str) -> int | None:
 class WeatherProvider:
     """Weather for the subscribed places, from Open-Meteo (keyless, so no API key)."""
 
+    id = "weather"
     name = keys.WEATHER
     ttl_s = keys.WEATHER_TTL_S
     # Open-Meteo updates its forecasts about hourly; ten minutes keeps "now" close without hammering it.
@@ -64,6 +66,7 @@ class WeatherProvider:
         `now` stamps fetched_at (a parameter for the tests).
         """
         self.session = session
+        self.calls = CallCounter()
         self.now = now
         # Location key -> (latitude, longitude). Places don't move, so this only grows (a few dozen bytes each).
         self.coordinates: dict[str, tuple[float, float]] = {}
@@ -125,7 +128,9 @@ def main() -> None:
     """Run the `countdown-provider-weather` console script."""
     configure_logging()
     # countdown_shared's retrying session: retries connection errors and 502/503/504 with backoff.
-    asyncio.run(serve(WeatherProvider(retrying_session()), Settings.from_env()))
+    provider = WeatherProvider(retrying_session())
+    provider.calls.watch(provider.session)
+    asyncio.run(serve(provider, Settings.from_env()))
 
 
 if __name__ == "__main__":

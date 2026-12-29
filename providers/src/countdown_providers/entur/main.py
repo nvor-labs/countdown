@@ -11,6 +11,7 @@ import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from countdown_providers.api_calls import CallCounter
 from countdown_providers.config import Settings
 from countdown_providers.runner import serve
 from countdown_shared.core.http_session import retrying_session
@@ -59,6 +60,7 @@ def to_stop_departures(stop: EnturStop, departures: list[EnturDeparture], fetche
 class EnturProvider:
     """Departures for Entur stops. Each stop is looked up once (its name and modes don't change), then only polled."""
 
+    id = "entur"
     name = keys.ENTUR
     ttl_s = keys.DEPARTURES_TTL_S
     # As the TfL provider: well inside Entur's limits (see above), and twice as often as the pool draws a screen.
@@ -67,6 +69,7 @@ class EnturProvider:
     def __init__(self, source: EnturSource, now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
         """Ask Entur through `source`; `now` stamps fetched_at and is when departures are asked from (for the tests)."""
         self.source = source
+        self.calls = CallCounter()
         self.now = now
         # NSR id -> the stop Entur resolved it to. Only grows; a stop is a few hundred bytes.
         self.stops: dict[str, EnturStop] = {}
@@ -111,7 +114,9 @@ def main() -> None:
     settings = Settings.from_env()
     # countdown_shared's retrying session: retries connection errors and 502/503/504 with backoff.
     session = retrying_session()
-    asyncio.run(serve(EnturProvider(EnturSource(session)), settings))
+    provider = EnturProvider(EnturSource(session))
+    provider.calls.watch(session)
+    asyncio.run(serve(provider, settings))
 
 
 if __name__ == "__main__":

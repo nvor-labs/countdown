@@ -7,11 +7,23 @@ if TYPE_CHECKING:
 
     from pydantic import BaseModel
 
+    from countdown_providers.api_calls import CallCounter
+
 
 class Provider(Protocol):
     """Fetches one API's data for a list of ids. The runner decides which ids, when, and writes the results."""
 
     # Read-only properties, so a plain class attribute satisfies them (an `int` interval_s among them).
+
+    @property
+    def id(self) -> str:
+        """Its own ID, by which it says how it is (state.py). Unlike `name`, no two providers share one."""
+        ...
+
+    @property
+    def calls(self) -> CallCounter:
+        """The counter of its calls to its API, which watches the session it makes them through."""
+        ...
 
     @property
     def name(self) -> str:
@@ -75,3 +87,9 @@ class Provider(Protocol):
     # publishes (empty) on `announces`. A provider that reads those keys sets `wakes_on`, a tuple of such channels: a
     # message on one runs a cycle early, as one on `v1:sub:changed` does. So a new postcode's notices needn't wait a
     # whole interval for its place to be written.
+    #
+    # Also optional: a provider that fetches only some of its source's ids (`postcode`'s, for one country) defines
+    #
+    #     def covers(self, item_id: str) -> bool
+    #
+    # by which the runner counts its subscriptions, for how it is. It's still given every id.

@@ -6,6 +6,8 @@ dependencies = [
     "countdown-shared",
     # The MTA's subway feeds and LA Metro's are GTFS-realtime protobufs (mta/main.py, lametro/main.py).
     "gtfs-realtime-bindings",
+    # The connection to Mosquitto, which is told how each provider is (mqtt.py).
+    "paho-mqtt",
     "pydantic",
     "redis",
     # GitHub's workflow files, which the developer provider's release graph parses (developer/workflow_graph.py).

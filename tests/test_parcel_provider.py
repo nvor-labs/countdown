@@ -16,7 +16,7 @@ import json
 import logging
 import subprocess
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock
 from urllib.parse import parse_qs, urlsplit
 
@@ -387,6 +387,15 @@ def test_retry_after_sets_the_backoff_within_a_cap(run, provider, fake, clock):
     run()
 
     assert provider._backoff_until[DEVICE] == clock.now + parcel.MAX_BACKOFF_S
+
+
+@pytest.mark.parametrize(("asked", "wait"), [(None, parcel.BACKOFF_S), (720, 720), (10**9, parcel.MAX_BACKOFF_S)])
+def test_a_429_is_backing_off_until_the_key_may_be_asked_again(run, provider, fake, asked, wait):
+    fake.answer = client.RateLimitedError(asked)
+
+    run()
+
+    assert provider.calls.end_run(NOW, NOW + timedelta(minutes=20)) == ("backing_off", NOW + timedelta(seconds=wait))
 
 
 def test_other_failures_write_nothing(run, sync_store, fake):

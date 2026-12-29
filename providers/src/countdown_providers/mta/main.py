@@ -39,6 +39,7 @@ from typing import TYPE_CHECKING, Any
 from google.transit import gtfs_realtime_pb2
 from pydantic import ValidationError
 
+from countdown_providers.api_calls import CallCounter
 from countdown_providers.config import Settings
 from countdown_providers.runner import serve_all
 from countdown_shared.core.http_session import DEFAULT_TIMEOUT, retrying_session
@@ -215,6 +216,7 @@ def to_stop_departures(stop_id: str, parent: str, static: StaticData, snapshot: 
 class MtaSubwayProvider:
     """Departures for New York City subway stations, from NYC Transit's GTFS-realtime feeds (keyless)."""
 
+    id = "mta"
     name = keys.MTA
     ttl_s = keys.DEPARTURES_TTL_S
     interval_s = 30
@@ -224,6 +226,7 @@ class MtaSubwayProvider:
     def __init__(self, session: requests.Session, now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
         """Ask the MTA through `session`; `now` stamps fetched_at (a parameter for the tests)."""
         self.session = session
+        self.calls = CallCounter()
         self.now = now
         self.static: StaticData | None = None
         self.snapshot: Snapshot | None = None
@@ -380,6 +383,7 @@ def to_stored_alerts(payload: dict[str, Any], fetched_at: datetime) -> StoredMta
 class MtaAlertsProvider:
     """The subway's service alerts, for the whole network at once (keyless), while any station is subscribed."""
 
+    id = "mta-alerts"
     name = keys.MTA
     ttl_s = keys.MTA_ALERTS_TTL_S
     # The MTA updates its alerts within a minute or two of a problem.
@@ -390,6 +394,7 @@ class MtaAlertsProvider:
     def __init__(self, session: requests.Session, now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
         """Ask the MTA through `session`; `now` stamps fetched_at (a parameter for the tests)."""
         self.session = session
+        self.calls = CallCounter()
         self.now = now
 
     def output_key(self, item_id: str) -> str:  # noqa: ARG002 -- one key for the whole subway
@@ -421,6 +426,8 @@ def main() -> None:
     # countdown_shared's retrying sessions: retry connection errors and 502/503/504 with backoff. One each, as the two
     # run their batches in worker threads at once, and a requests session isn't shared across threads.
     providers = [MtaSubwayProvider(retrying_session()), MtaAlertsProvider(retrying_session())]
+    for provider in providers:
+        provider.calls.watch(provider.session)
     asyncio.run(serve_all(providers, Settings.from_env()))
 
 

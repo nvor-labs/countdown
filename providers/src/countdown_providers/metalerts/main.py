@@ -22,6 +22,7 @@ from email.utils import parsedate_to_datetime
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
+from countdown_providers.api_calls import CallCounter
 from countdown_providers.config import Settings
 from countdown_providers.runner import serve
 from countdown_shared.core.http_session import DEFAULT_TIMEOUT, retrying_session
@@ -72,6 +73,7 @@ def expires(response: requests.Response, now: datetime) -> datetime:
 class MetAlertsProvider:
     """MET Norway's weather warnings for all of Norway, from MetAlerts (keyless: it only wants a User-Agent)."""
 
+    id = "metalerts"
     name = keys.POSTCODE
     # Six cycles: a few failed ones don't take the warnings off the boards, a provider that's down soon does.
     ttl_s = keys.METALERTS_TTL_S
@@ -81,9 +83,14 @@ class MetAlertsProvider:
     def __init__(self, session: requests.Session, now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
         """Ask MET through `session`; `now` is the clock fetched_at and Expires go by (a parameter for the tests)."""
         self.session = session
+        self.calls = CallCounter()
         self.now = now
         # The last answer in each language, to send If-Modified-Since with, and to reuse until its Expires.
         self.answers: dict[str, Answer] = {}
+
+    def covers(self, item_id: str) -> bool:
+        """Whether it's a Norwegian postcode: MET's warnings are for Norway."""
+        return is_norwegian_postcode(item_id)
 
     def output_key(self, item_id: str) -> str:
         """Write to `v1:notices:metalerts`, whichever postcode: the one answer is for all of Norway."""
@@ -96,7 +103,7 @@ class MetAlertsProvider:
         Returned under one of those postcodes only: the runner writes a result per id, and every one would go to the
         same key. A failure raises, failing the batch, so the key keeps MET's last answer until it expires.
         """
-        norwegian = [postcode for postcode in ids if is_norwegian_postcode(postcode)]
+        norwegian = [postcode for postcode in ids if self.covers(postcode)]
         if not norwegian:
             return {}
         stored = await asyncio.to_thread(self._fetch_blocking)
@@ -141,8 +148,9 @@ def main() -> None:
     """Run the `countdown-provider-metalerts` console script."""
     configure_logging()
     # countdown_shared's retrying session: retries connection errors and 502/503/504 with backoff.
-    session = retrying_session()
-    asyncio.run(serve(MetAlertsProvider(session), Settings.from_env()))
+    provider = MetAlertsProvider(retrying_session())
+    provider.calls.watch(provider.session)
+    asyncio.run(serve(provider, Settings.from_env()))
 
 
 if __name__ == "__main__":

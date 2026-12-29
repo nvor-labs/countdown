@@ -322,6 +322,17 @@ def test_a_device_gone_from_the_accounts_is_signed_out(provider, broker, redis, 
     assert len(glow_api.calls_to("/auth")) == 2
 
 
+def test_every_accounts_calls_to_glowmarkt_are_counted(provider, broker, redis, glow_api):
+    glow_api.wrong_usernames.add("wrong@example.com")
+    broker.targets = [target(DEVICE), target("another", username="wrong@example.com")]
+    subscribe(redis, DEVICE, "another")
+
+    cycle(provider, redis)
+
+    counts = provider.calls.counts()
+    assert (counts.worked, counts.refused) == (len(glow_api.rsps.calls) - 1, 1)
+
+
 class Sessions:
     """GlowProvider's `new_account`: real accounts, each with a session whose close() is recorded."""
 

@@ -29,6 +29,8 @@ from countdown_shared.store import keys
 if TYPE_CHECKING:
     from redis import Redis
 
+    from countdown_providers.api_calls import CallCounter
+
 logger = logging.getLogger(__name__)
 
 API_URL = "https://api.github.com"
@@ -50,13 +52,14 @@ SHOWN_AFTER = timedelta(minutes=1)
 DEFAULT_BACKOFF_S = 60
 
 
-def summary(token: str, cache: Redis | None = None) -> dict:
+def summary(token: str, cache: Redis | None = None, calls: CallCounter | None = None) -> dict:
     """Return the owner's GitHub at a glance, the developer panel's `github`.
 
     Read through the ETag `cache` when given, so the calls whose answer hasn't changed since the last poll
-    cost none of the token's rate limit. Raises requests.HTTPError if GitHub refuses the token or fails.
+    cost none of the token's rate limit. `calls`, if given, counts them. Raises requests.HTTPError if GitHub refuses
+    the token or fails.
     """
-    api = Api(token, cache)
+    api = Api(token, cache, calls)
     try:
         login = api.get("/user")["login"]
         repos = [
@@ -75,13 +78,13 @@ def summary(token: str, cache: Redis | None = None) -> dict:
         api.close()
 
 
-def copilot_premium_requests(token: str, login: str) -> int | None:
+def copilot_premium_requests(token: str, login: str, calls: CallCounter | None = None) -> int | None:
     """Return the Copilot premium requests used this month, or None if GitHub won't say.
 
     It only says for a plan the owner pays for themselves, and only to a token with the Plan permission. Raises
     requests.HTTPError if GitHub is rate-limiting the token (which isn't GitHub not saying).
     """
-    with _session(token) as session:
+    with _session(token, calls) as session:
         response = session.get(
             f"{API_URL}/users/{login}/settings/billing/premium_request/usage",
             params={"product": "Copilot"},
@@ -114,6 +117,11 @@ def rate_limit_wait(error: Exception, now: float | None = None) -> float | None:
     return None
 
 
+def is_rate_limit(response: requests.Response) -> bool:
+    """Whether `response` is GitHub's rate limit (see rate_limit_wait)."""
+    return rate_limit_wait(requests.HTTPError(response=response)) is not None
+
+
 def _raise_if_rate_limited(response: requests.Response) -> None:
     """Raise requests.HTTPError if `response` is GitHub's rate limit, which the callers that skip a failure mustn't."""
     try:
@@ -123,8 +131,10 @@ def _raise_if_rate_limited(response: requests.Response) -> None:
             raise
 
 
-def _session(token: str) -> requests.Session:
+def _session(token: str, calls: CallCounter | None = None) -> requests.Session:
     session = requests.Session()
+    if calls is not None:
+        calls.watch(session)
     session.headers.update(
         {
             "Authorization": f"Bearer {token}",
@@ -237,9 +247,9 @@ class UnexpectedResponseError(ValueError):
 class Api:
     """GitHub's REST API as one token's user, for one poll: JSON reads through an ETag cache."""
 
-    def __init__(self, token: str, cache: Redis | None = None) -> None:
-        """Open a session for one poll."""
-        self.session = _session(token)
+    def __init__(self, token: str, cache: Redis | None = None, calls: CallCounter | None = None) -> None:
+        """Open a session for one poll, whose calls `calls` counts, if given."""
+        self.session = _session(token, calls)
         self.cache = cache
         self.cache_scope = hashlib.sha256(token.encode()).hexdigest()
 
