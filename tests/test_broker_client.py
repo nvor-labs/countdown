@@ -2,12 +2,14 @@
 
 What it sends (the token, the timeouts), which failures a GET tries again and a POST or DELETE never does, how a failed
 answer becomes InternalApiError, and that nothing it raises or logs has the URL (a path can name a device), the token
-or what the broker answered.
+or what the broker answered. With a token provider (countdown_providers.oauth, against a mocked Pocket ID): that a call
+goes with its OAuth token, what a 401 does, and when the call goes with INTERNAL_API_TOKEN after all.
 """
 
 import asyncio
 import logging
 import traceback
+from urllib.parse import parse_qsl
 
 import fakeredis
 import pytest
@@ -17,6 +19,7 @@ import responses
 from countdown_providers import broker
 from countdown_providers.broker import DEFAULT_URL, InternalApiError, InternalClient
 from countdown_providers.config import Settings
+from countdown_providers.oauth import DEFAULT_SA_TOKEN_PATH, FederatedTokenProvider
 from countdown_providers.runner import ProviderRunner
 from countdown_shared.core import log_format
 from countdown_shared.store import keys
@@ -29,6 +32,13 @@ PATH = f"/internal/providers/music/devices/{DEVICE}/token"
 URL = BASE + PATH
 # Something the broker answered, which mustn't be logged either.
 BODY_SECRET = "access-token-from-the-broker"
+# Pocket ID, the pod's client there and its ServiceAccount token, and the OAuth tokens Pocket ID gives for it.
+TOKEN_URL = "https://id.countdown.test/api/oidc/token"
+CLIENT_ID = "countdown-provider-music"
+AUDIENCE = "https://internal.countdown.test"
+SA_TOKEN = "sa-token-from-the-kubelet"
+OAUTH_TOKEN = "oauth-token-from-pocket-id"
+NEXT_OAUTH_TOKEN = "the-next-oauth-token-from-pocket-id"
 
 
 class Sleeps(list[float]):
@@ -223,6 +233,344 @@ def test_without_a_token_nothing_is_sent(call):
     assert len(responses.calls) == 0
 
 
+# --- OAuth tokens ------------------------------------------------------------------
+
+
+class Clock:
+    """A monotonic clock that only a test moves."""
+
+    def __init__(self) -> None:
+        self.now = 5000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
+@pytest.fixture
+def clock() -> Clock:
+    return Clock()
+
+
+@pytest.fixture
+def sa_token_file(tmp_path):
+    path = tmp_path / "pocket-id"
+    path.write_text(SA_TOKEN)
+    return path
+
+
+@pytest.fixture
+def token_provider(sa_token_file) -> FederatedTokenProvider:
+    return FederatedTokenProvider(TOKEN_URL, CLIENT_ID, AUDIENCE, str(sa_token_file), session=requests.Session())
+
+
+@pytest.fixture
+def oauth_client(token_provider, sleeps, clock) -> InternalClient:
+    """Return a client with both: a token provider, and INTERNAL_API_TOKEN to fall back to."""
+    return InternalClient(
+        BASE, TOKEN, session=requests.Session(), sleep=sleeps, token_provider=token_provider, monotonic=clock
+    )
+
+
+@pytest.fixture
+def oauth_only_client(token_provider, sleeps, clock) -> InternalClient:
+    """Return a client with a token provider alone, as once the broker takes nothing but OAuth tokens."""
+    return InternalClient(
+        BASE, None, session=requests.Session(), sleep=sleeps, token_provider=token_provider, monotonic=clock
+    )
+
+
+METHODS = {"get_json": responses.GET, "post_json": responses.POST, "delete": responses.DELETE}
+
+
+def pocket_id_gives(*tokens: str) -> None:
+    """Have Pocket ID answer each of `tokens` in turn, the last one from then on."""
+    for token in tokens:
+        responses.post(TOKEN_URL, json={"access_token": token, "token_type": "Bearer", "expires_in": 3600})
+
+
+def broker_answers(call: str, *answers: dict) -> None:
+    """Have the broker give each of `answers` in turn, the last one from then on."""
+    for answer in answers:
+        responses.add(METHODS[call], URL, **answer)
+
+
+def make(client: InternalClient, call: str) -> object:
+    args = (PATH, {"a": 1}) if call == "post_json" else (PATH,)
+    return getattr(client, call)(*args)
+
+
+def bearers() -> list[str]:
+    """Return the token each request to the broker went with, in order."""
+    return [
+        str(call.request.headers["Authorization"]).removeprefix("Bearer ")
+        for call in responses.calls
+        if call.request.url == URL
+    ]
+
+
+def token_requests() -> int:
+    return sum(call.request.url == TOKEN_URL for call in responses.calls)
+
+
+# How the warning that a call went with INTERNAL_API_TOKEN starts; why follows.
+FALLBACK = "Internal API: calling with INTERNAL_API_TOKEN"
+
+
+def fallback_warnings(caplog) -> list[str]:
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == broker.logger.name and record.getMessage().startswith(FALLBACK)
+    ]
+
+
+OK = {"status": 200, "json": {"ok": True}}
+UNAUTHORIZED = {"status": 401, "json": {"error": "unauthorized"}}
+
+
+@pytest.mark.parametrize("call", METHODS)
+@responses.activate
+def test_with_a_token_provider_a_call_goes_with_its_oauth_token(oauth_client, caplog, call):
+    pocket_id_gives(OAUTH_TOKEN)
+    broker_answers(call, OK)
+    make(oauth_client, call)
+    assert bearers() == [OAUTH_TOKEN]
+    assert not caplog.records
+
+
+@responses.activate
+def test_the_oauth_token_is_fetched_once_for_many_calls(oauth_client):
+    pocket_id_gives(OAUTH_TOKEN)
+    broker_answers("get_json", OK)
+    for _ in range(3):
+        assert oauth_client.get_json(PATH) == {"ok": True}
+    assert bearers() == [OAUTH_TOKEN] * 3
+    assert token_requests() == 1
+
+
+@responses.activate
+def test_a_token_provider_alone_is_enough_to_call_with(oauth_only_client):
+    pocket_id_gives(OAUTH_TOKEN)
+    broker_answers("get_json", OK)
+    assert oauth_only_client.has_token
+    assert oauth_only_client.get_json(PATH) == {"ok": True}
+    assert bearers() == [OAUTH_TOKEN]
+
+
+@pytest.mark.parametrize("call", METHODS)
+@responses.activate
+def test_a_401_gets_the_call_sent_once_more_with_a_new_oauth_token(oauth_client, sleeps, caplog, call):
+    pocket_id_gives(OAUTH_TOKEN, NEXT_OAUTH_TOKEN)
+    broker_answers(call, UNAUTHORIZED, OK)
+    make(oauth_client, call)
+    assert bearers() == [OAUTH_TOKEN, NEXT_OAUTH_TOKEN]
+    assert token_requests() == 2
+    assert sleeps == []
+    assert not caplog.records  # nothing above debug: it worked
+
+
+@responses.activate
+def test_the_new_oauth_token_is_the_one_kept(oauth_client):
+    pocket_id_gives(OAUTH_TOKEN, NEXT_OAUTH_TOKEN)
+    broker_answers("get_json", UNAUTHORIZED, OK)
+    oauth_client.get_json(PATH)
+    oauth_client.get_json(PATH)
+    assert bearers() == [OAUTH_TOKEN, NEXT_OAUTH_TOKEN, NEXT_OAUTH_TOKEN]
+    assert token_requests() == 2
+
+
+@pytest.mark.parametrize("call", METHODS)
+@responses.activate
+def test_a_second_401_sends_the_call_with_the_shared_token(oauth_client, caplog, call):
+    pocket_id_gives(OAUTH_TOKEN, NEXT_OAUTH_TOKEN)
+    broker_answers(call, UNAUTHORIZED, UNAUTHORIZED, OK)
+    make(oauth_client, call)
+    assert bearers() == [OAUTH_TOKEN, NEXT_OAUTH_TOKEN, TOKEN]
+    assert fallback_warnings(caplog) == [f"{FALLBACK}, as the broker answered 401 to a new OAuth token"]
+
+
+@responses.activate
+def test_a_401_to_the_shared_token_too_is_the_answer(oauth_client):
+    pocket_id_gives(OAUTH_TOKEN, NEXT_OAUTH_TOKEN)
+    broker_answers("get_json", UNAUTHORIZED)
+    with pytest.raises(InternalApiError) as raised:
+        oauth_client.get_json(PATH)
+    assert (raised.value.status, raised.value.error) == (401, "unauthorized")
+    assert bearers() == [OAUTH_TOKEN, NEXT_OAUTH_TOKEN, TOKEN]
+
+
+@pytest.mark.parametrize("call", METHODS)
+@responses.activate
+def test_without_a_shared_token_a_second_401_is_the_answer(oauth_only_client, caplog, call):
+    pocket_id_gives(OAUTH_TOKEN, NEXT_OAUTH_TOKEN)
+    broker_answers(call, UNAUTHORIZED)
+    with pytest.raises(InternalApiError) as raised:
+        make(oauth_only_client, call)
+    assert (raised.value.status, raised.value.error) == (401, "unauthorized")
+    assert bearers() == [OAUTH_TOKEN, NEXT_OAUTH_TOKEN]
+    assert not fallback_warnings(caplog)
+
+
+NO_TOKEN = [
+    pytest.param({"status": 400, "json": {"error": "invalid_client"}}, "Pocket ID answered 400", id="refused"),
+    pytest.param({"status": 503}, "Pocket ID answered 503", id="down"),
+    pytest.param(
+        {"body": requests.ConnectionError("refused")}, "the request failed (ConnectionError)", id="unreachable"
+    ),
+    pytest.param({"body": requests.ConnectTimeout("timed out")}, "the request failed (ConnectTimeout)", id="timeout"),
+    pytest.param({"json": {"token_type": "Bearer"}}, "Pocket ID answered 200 without an access token", id="no token"),
+]
+
+
+@pytest.mark.parametrize("call", METHODS)
+@pytest.mark.parametrize(("pocket_id", "why"), NO_TOKEN)
+@responses.activate
+def test_when_pocket_id_gives_no_token_the_call_goes_with_the_shared_token(oauth_client, caplog, call, pocket_id, why):
+    responses.post(TOKEN_URL, **pocket_id)
+    broker_answers(call, OK)
+    make(oauth_client, call)
+    assert bearers() == [TOKEN]
+    assert fallback_warnings(caplog) == [f"{FALLBACK}, as Pocket ID gave no token (OAuth token: {why})"]
+
+
+@responses.activate
+def test_without_a_service_account_token_the_call_goes_with_the_shared_token(oauth_client, sa_token_file, caplog):
+    # The settings are there, but the pod has no projected token yet.
+    sa_token_file.unlink()
+    broker_answers("get_json", OK)
+    assert oauth_client.get_json(PATH) == {"ok": True}
+    assert bearers() == [TOKEN]
+    assert token_requests() == 0
+    assert "couldn't read the ServiceAccount token (FileNotFoundError)" in fallback_warnings(caplog)[0]
+
+
+@pytest.mark.parametrize("call", METHODS)
+@responses.activate
+def test_when_pocket_id_gives_no_token_and_there_is_no_shared_one_nothing_is_sent(oauth_only_client, caplog, call):
+    responses.post(TOKEN_URL, status=400, json={"error": "invalid_client"})
+    with pytest.raises(InternalApiError) as raised:
+        make(oauth_only_client, call)
+    assert raised.value.status is None
+    assert "Pocket ID gave no token and INTERNAL_API_TOKEN isn't set" in str(raised.value)
+    assert "(OAuth token: Pocket ID answered 400)" in str(raised.value)
+    assert bearers() == []
+    assert not fallback_warnings(caplog)
+
+
+@responses.activate
+def test_when_no_new_token_follows_a_401_the_call_goes_with_the_shared_token(oauth_client, caplog):
+    pocket_id_gives(OAUTH_TOKEN)
+    responses.post(TOKEN_URL, status=503)
+    broker_answers("post_json", UNAUTHORIZED, OK)
+    assert oauth_client.post_json(PATH, {}) == {"ok": True}
+    assert bearers() == [OAUTH_TOKEN, TOKEN]
+    assert "Pocket ID answered 503" in fallback_warnings(caplog)[0]
+
+
+@responses.activate
+def test_the_shared_token_is_for_that_call_alone(oauth_client):
+    responses.post(TOKEN_URL, status=503)
+    pocket_id_gives(OAUTH_TOKEN)
+    broker_answers("get_json", OK)
+    oauth_client.get_json(PATH)
+    oauth_client.get_json(PATH)
+    assert bearers() == [TOKEN, OAUTH_TOKEN]
+
+
+@pytest.mark.parametrize("status", [400, 403, 404, 409, 500])
+@pytest.mark.parametrize("call", METHODS)
+@responses.activate
+def test_only_a_401_gets_another_token(oauth_client, sleeps, caplog, call, status):
+    # A 403 is the broker's answer to another provider's token: the shared token mustn't open the route instead.
+    pocket_id_gives(OAUTH_TOKEN, NEXT_OAUTH_TOKEN)
+    broker_answers(call, {"status": status}, OK)
+    with pytest.raises(InternalApiError) as raised:
+        make(oauth_client, call)
+    assert raised.value.status == status
+    assert bearers() == [OAUTH_TOKEN]
+    assert sleeps == []
+    assert not caplog.records
+
+
+@pytest.mark.parametrize("call", ["post_json", "delete"])
+@pytest.mark.parametrize("failure", [{"status": 503}, {"body": requests.ConnectionError("refused")}])
+@responses.activate
+def test_a_post_or_delete_with_an_oauth_token_is_still_tried_once(oauth_client, sleeps, call, failure):
+    pocket_id_gives(OAUTH_TOKEN, NEXT_OAUTH_TOKEN)
+    broker_answers(call, failure, OK)
+    with pytest.raises(InternalApiError):
+        make(oauth_client, call)
+    assert bearers() == [OAUTH_TOKEN]
+    assert sleeps == []
+
+
+@pytest.mark.parametrize("call", ["post_json", "delete"])
+@pytest.mark.parametrize("failure", [{"status": 503}, {"body": requests.ConnectionError("refused")}])
+@responses.activate
+def test_a_post_or_delete_sent_again_after_a_401_isnt_sent_a_third_time(oauth_client, sleeps, call, failure):
+    pocket_id_gives(OAUTH_TOKEN, NEXT_OAUTH_TOKEN)
+    broker_answers(call, UNAUTHORIZED, failure, OK)
+    with pytest.raises(InternalApiError):
+        make(oauth_client, call)
+    assert bearers() == [OAUTH_TOKEN, NEXT_OAUTH_TOKEN]
+    assert sleeps == []
+
+
+@pytest.mark.parametrize("call", ["post_json", "delete"])
+@responses.activate
+def test_a_post_or_delete_sent_with_the_shared_token_isnt_sent_again_on_a_5xx(oauth_client, sleeps, call):
+    pocket_id_gives(OAUTH_TOKEN, NEXT_OAUTH_TOKEN)
+    broker_answers(call, UNAUTHORIZED, UNAUTHORIZED, {"status": 503}, OK)
+    with pytest.raises(InternalApiError) as raised:
+        make(oauth_client, call)
+    assert raised.value.status == 503
+    assert bearers() == [OAUTH_TOKEN, NEXT_OAUTH_TOKEN, TOKEN]
+    assert sleeps == []
+
+
+@responses.activate
+def test_a_get_with_an_oauth_token_is_still_tried_again_on_a_gateway_error(oauth_client, sleeps):
+    pocket_id_gives(OAUTH_TOKEN)
+    broker_answers("get_json", {"status": 503}, {"body": requests.ConnectionError("refused")}, OK)
+    assert oauth_client.get_json(PATH) == {"ok": True}
+    assert bearers() == [OAUTH_TOKEN] * 3
+    assert token_requests() == 1
+    assert sleeps == [0.5, 1.0]
+
+
+@responses.activate
+def test_the_fallback_is_warned_of_again_only_after_five_minutes(oauth_client, clock, caplog):
+    responses.post(TOKEN_URL, status=503)
+    broker_answers("get_json", OK)
+    for _ in range(3):
+        oauth_client.get_json(PATH)
+    clock.advance(299)
+    oauth_client.get_json(PATH)
+    assert bearers() == [TOKEN] * 4
+    assert len(fallback_warnings(caplog)) == 1
+    clock.advance(1)
+    oauth_client.get_json(PATH)
+    oauth_client.get_json(PATH)
+    assert len(fallback_warnings(caplog)) == 2
+
+
+@responses.activate
+def test_another_reason_for_the_fallback_is_warned_of_at_once(oauth_client, caplog):
+    responses.post(TOKEN_URL, status=503)
+    pocket_id_gives(OAUTH_TOKEN, NEXT_OAUTH_TOKEN)
+    broker_answers("get_json", OK, UNAUTHORIZED, UNAUTHORIZED, OK)
+    oauth_client.get_json(PATH)
+    oauth_client.get_json(PATH)
+    assert bearers() == [TOKEN, OAUTH_TOKEN, NEXT_OAUTH_TOKEN, TOKEN]
+    assert fallback_warnings(caplog) == [
+        f"{FALLBACK}, as Pocket ID gave no token (OAuth token: Pocket ID answered 503)",
+        f"{FALLBACK}, as the broker answered 401 to a new OAuth token",
+    ]
+
+
 # --- Settings ----------------------------------------------------------------------
 
 
@@ -239,6 +587,75 @@ def test_the_brokers_url_and_token_come_from_the_environment():
     assert client.base_url == BASE
     assert client.has_token
     assert TOKEN not in repr(settings)
+
+
+def test_there_are_no_oauth_settings_by_default():
+    unset = Settings.from_env({})
+    empty = Settings.from_env(
+        {"OAUTH_TOKEN_URL": "", "OAUTH_CLIENT_ID": "", "OAUTH_AUDIENCE": "", "OAUTH_SA_TOKEN_PATH": ""}
+    )
+    for settings in (unset, empty):
+        assert (settings.oauth_token_url, settings.oauth_client_id, settings.oauth_audience) == (None, None, None)
+        assert settings.oauth_sa_token_path == DEFAULT_SA_TOKEN_PATH == "/var/run/secrets/tokens/pocket-id"
+        assert not settings.broker().has_token
+
+
+def oauth_env(sa_token_file) -> dict[str, str]:
+    return {
+        "BROKER_INTERNAL_URL": BASE,
+        "OAUTH_TOKEN_URL": TOKEN_URL,
+        "OAUTH_CLIENT_ID": CLIENT_ID,
+        "OAUTH_AUDIENCE": AUDIENCE,
+        "OAUTH_SA_TOKEN_PATH": str(sa_token_file),
+    }
+
+
+@responses.activate
+def test_with_the_oauth_settings_the_brokers_client_calls_with_a_token_from_pocket_id(sa_token_file):
+    pocket_id_gives(OAUTH_TOKEN)
+    broker_answers("get_json", OK)
+    settings = Settings.from_env(oauth_env(sa_token_file))
+    assert (settings.oauth_token_url, settings.oauth_client_id) == (TOKEN_URL, CLIENT_ID)
+    assert (settings.oauth_audience, settings.oauth_sa_token_path) == (AUDIENCE, str(sa_token_file))
+
+    client = settings.broker()
+    assert client.has_token
+    assert token_requests() == 0  # nothing is read or sent until a call
+    assert client.get_json(PATH) == {"ok": True}
+
+    assert bearers() == [OAUTH_TOKEN]
+    [asked] = [call.request for call in responses.calls if call.request.url == TOKEN_URL]
+    assert dict(parse_qsl(asked.body)) == {
+        "grant_type": "client_credentials",
+        "client_id": CLIENT_ID,
+        "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+        "client_assertion": SA_TOKEN,
+        "resource": AUDIENCE,
+    }
+
+
+@responses.activate
+def test_with_the_oauth_settings_and_the_shared_token_the_shared_token_is_the_fallback(sa_token_file):
+    responses.post(TOKEN_URL, status=503)
+    broker_answers("get_json", OK)
+    settings = Settings.from_env({**oauth_env(sa_token_file), "INTERNAL_API_TOKEN": TOKEN})
+    assert settings.broker().get_json(PATH) == {"ok": True}
+    assert bearers() == [TOKEN]
+    assert token_requests() == 1
+
+
+@pytest.mark.parametrize("missing", ["OAUTH_TOKEN_URL", "OAUTH_CLIENT_ID"])
+@responses.activate
+def test_without_the_token_url_or_the_client_id_the_shared_token_is_used_as_before(sa_token_file, missing):
+    broker_answers("get_json", OK)
+    env = {**oauth_env(sa_token_file), "INTERNAL_API_TOKEN": TOKEN}
+    del env[missing]
+    assert Settings.from_env(env).broker().get_json(PATH) == {"ok": True}
+    assert bearers() == [TOKEN]
+    assert token_requests() == 0
+
+    del env["INTERNAL_API_TOKEN"]
+    assert not Settings.from_env(env).broker().has_token
 
 
 # --- Logs --------------------------------------------------------------------------
@@ -259,7 +676,7 @@ def production_logging(monkeypatch, caplog):
 
 
 def assert_nothing_secret(text: str) -> None:
-    for secret in (TOKEN, DEVICE, BODY_SECRET, BASE):
+    for secret in (TOKEN, DEVICE, BODY_SECRET, BASE, SA_TOKEN, OAUTH_TOKEN, NEXT_OAUTH_TOKEN):
         assert secret not in text, f"{secret!r} is in:\n{text}"
 
 
@@ -299,6 +716,42 @@ def test_a_failing_call_logs_nothing_secret_even_with_its_traceback(production_l
     for error in errors:
         # The requests error it stands for, whose text has the URL, isn't chained to it.
         assert_nothing_secret("".join(traceback.format_exception(error)))
+
+
+@responses.activate
+def test_falling_back_logs_nothing_secret(production_logging, caplog, oauth_client):
+    # Pocket ID refuses, can't be reached, then gives two tokens that the broker refuses.
+    responses.post(TOKEN_URL, status=400, json={"error": "invalid_client", "error_description": BODY_SECRET})
+    responses.post(TOKEN_URL, body=requests.ConnectionError(f"couldn't send client_assertion={SA_TOKEN}"))
+    pocket_id_gives(OAUTH_TOKEN, NEXT_OAUTH_TOKEN)
+    broker_answers("get_json", OK, OK, {"status": 401, "json": {"error": "unauthorized", "detail": BODY_SECRET}})
+
+    assert oauth_client.get_json(PATH) == {"ok": True}
+    assert oauth_client.get_json(PATH) == {"ok": True}
+    with pytest.raises(InternalApiError) as raised:
+        oauth_client.get_json(PATH)
+    broker.logger.error("the call failed: %s", raised.value, exc_info=raised.value)
+
+    assert bearers() == [TOKEN, TOKEN, OAUTH_TOKEN, NEXT_OAUTH_TOKEN, TOKEN]
+    assert len(fallback_warnings(caplog)) == 3
+    assert "trying again with a new OAuth token" in caplog.text  # at debug
+    assert_nothing_secret(caplog.text)
+    assert_nothing_secret("".join(traceback.format_exception(raised.value)))
+
+
+@responses.activate
+def test_no_token_at_all_logs_nothing_secret_even_with_its_traceback(production_logging, caplog, oauth_only_client):
+    responses.post(TOKEN_URL, body=requests.ReadTimeout(f"read timed out after client_assertion={SA_TOKEN}"))
+    with pytest.raises(InternalApiError) as raised:
+        oauth_only_client.post_json(PATH, {})
+    broker.logger.error("the call failed: %s", raised.value, exc_info=raised.value)
+
+    assert "the request failed (ReadTimeout)" in caplog.text
+    assert_nothing_secret(caplog.text)
+    # Neither the requests error nor the TokenError made of it is chained to it.
+    assert_nothing_secret("".join(traceback.format_exception(raised.value)))
+    assert raised.value.__cause__ is None
+    assert raised.value.__suppress_context__
 
 
 @responses.activate
