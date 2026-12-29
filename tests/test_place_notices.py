@@ -329,7 +329,7 @@ def test_main_reads_the_locations_on_the_runners_own_client(module, provider_typ
     ran = []
 
     class FakeRunner:
-        def __init__(self, provider, redis, *, shard):
+        def __init__(self, provider, redis, *, shard, publisher):
             ran.append((provider, redis))
 
         async def run(self):
