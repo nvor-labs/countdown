@@ -26,14 +26,12 @@ from countdown_providers.broker import InternalApiError, InternalClient
 from countdown_providers.developer import github
 from countdown_providers.developer import main as developer
 from countdown_providers.developer.main import (
-    BURST_INTERVAL_S,
     IDLE_INTERVAL_S,
-    PACE_S,
-    PACE_TTL_S,
     TARGETS_PATH,
     TTL_S,
     DeveloperProvider,
 )
+from countdown_providers.devices import BURST_INTERVAL_S, PACE_S
 from countdown_providers.runner import ProviderRunner
 from countdown_providers.sharding import Shard
 from countdown_shared.store import keys, render_queue
@@ -168,7 +166,7 @@ def test_a_running_release_asks_for_a_faster_refresh_that_lapses(provider, sync_
     _run(provider)
 
     assert sync_store.get(pace_key(device_id)) == str(PACE_S)
-    assert 0 < sync_store.ttl(pace_key(device_id)) <= PACE_TTL_S == keys.PACE_TTL_S
+    assert 0 < sync_store.ttl(pace_key(device_id)) <= keys.PACE_TTL_S
 
 
 def test_a_release_just_finished_keeps_the_pace_while_it_shows(provider, sync_store, device):

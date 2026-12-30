@@ -22,7 +22,7 @@ from email.utils import parsedate_to_datetime
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
-from countdown_providers.api_calls import CallCounter
+from countdown_providers.base import SingleAnswerProvider, utc_now
 from countdown_providers.config import Settings
 from countdown_providers.runner import serve
 from countdown_shared.core.http_session import DEFAULT_TIMEOUT, retrying_session
@@ -70,7 +70,7 @@ def expires(response: requests.Response, now: datetime) -> datetime:
     return when if when.tzinfo is not None else when.replace(tzinfo=UTC)
 
 
-class MetAlertsProvider:
+class MetAlertsProvider(SingleAnswerProvider[StoredMetAlerts]):
     """MET Norway's weather warnings for all of Norway, from MetAlerts (keyless: it only wants a User-Agent)."""
 
     id = "metalerts"
@@ -80,11 +80,9 @@ class MetAlertsProvider:
     # Warnings are issued hours ahead, and most answers are a 304 within MET's Expires.
     interval_s = 5 * 60
 
-    def __init__(self, session: requests.Session, now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+    def __init__(self, session: requests.Session, now: Callable[[], datetime] = utc_now) -> None:
         """Ask MET through `session`; `now` is the clock fetched_at and Expires go by (a parameter for the tests)."""
-        self.session = session
-        self.calls = CallCounter()
-        self.now = now
+        super().__init__(session, now)
         # The last answer in each language, to send If-Modified-Since with, and to reuse until its Expires.
         self.answers: dict[str, Answer] = {}
 
@@ -97,19 +95,10 @@ class MetAlertsProvider:
         del item_id
         return keys.metalerts()
 
-    async def fetch(self, ids: list[str]) -> dict[str, StoredMetAlerts]:
-        """Fetch Norway's warnings if any of `ids` is a Norwegian postcode; raises if MET can't be asked.
+    def _wants_answer(self, item_id: str) -> bool:
+        return self.covers(item_id)
 
-        Returned under one of those postcodes only: the runner writes a result per id, and every one would go to the
-        same key. A failure raises, failing the batch, so the key keeps MET's last answer until it expires.
-        """
-        norwegian = [postcode for postcode in ids if self.covers(postcode)]
-        if not norwegian:
-            return {}
-        stored = await asyncio.to_thread(self._fetch_blocking)
-        return {norwegian[0]: stored}
-
-    def _fetch_blocking(self) -> StoredMetAlerts:
+    def _fetch_answer(self) -> StoredMetAlerts:
         answers = {lang: self._answer(lang) for lang in LANGUAGES}
         return StoredMetAlerts(
             fetched_at=min(answer.confirmed_at for answer in answers.values()),
@@ -149,7 +138,6 @@ def main() -> None:
     configure_logging()
     # countdown_shared's retrying session: retries connection errors and 502/503/504 with backoff.
     provider = MetAlertsProvider(retrying_session())
-    provider.calls.watch(provider.session)
     asyncio.run(serve(provider, Settings.from_env()))
 
 

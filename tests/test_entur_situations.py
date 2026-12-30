@@ -149,7 +149,6 @@ def test_once_enturs_quota_is_used_up_the_rest_wait_until_it_is_back(entur, capl
 
 def test_a_used_up_quota_is_backing_off_for_the_minute_it_waits(entur):
     provider = make_provider()
-    provider.calls.watch(provider.client.session)
 
     asyncio.run(provider.fetch([MAJORSTUEN_ID, BUSY_ID]))
 

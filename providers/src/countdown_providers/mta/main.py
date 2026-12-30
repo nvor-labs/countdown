@@ -32,15 +32,15 @@ import csv
 import io
 import logging
 import zipfile
-from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any, Literal
 
-from google.transit import gtfs_realtime_pb2
 from pydantic import ValidationError
 
-from countdown_providers.api_calls import CallCounter
+from countdown_providers.base import SingleAnswerProvider, utc_now
 from countdown_providers.config import Settings
+from countdown_providers.gtfs import FEED_REUSE, GtfsProvider, StaticGtfs
 from countdown_providers.runner import serve_all
 from countdown_shared.core.http_session import DEFAULT_TIMEOUT, retrying_session
 from countdown_shared.core.log_format import configure_logging, error_reason
@@ -52,6 +52,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     import requests
+    from google.transit import gtfs_realtime_pb2
 
 logger = logging.getLogger(__name__)
 
@@ -78,10 +79,6 @@ FEEDS: dict[str, frozenset[str]] = {
     "-si": frozenset({"SIR"}),
 }
 STOP_PREFIX = "MTA:"
-# How long the feeds fetched for one batch serve the next: the rest of the cycle's batches, not the next cycle's.
-FEED_REUSE = timedelta(seconds=15)
-# How often the static GTFS and the station list are loaded again, for new stations and renamed ones.
-STATIC_EVERY = timedelta(days=1)
 # The most departures kept for each direction of a station, soonest first: more than any screen shows.
 PER_DIRECTION = 10
 # A station's directions when the station list has no label for one (a terminal's), by the platform's suffix.
@@ -103,15 +100,14 @@ class Station:
     lines: frozenset[str]
 
 
-@dataclass(frozen=True)
-class StaticData:
+@dataclass(frozen=True, kw_only=True)
+class StaticData(StaticGtfs):
     """What the static GTFS and the station list say: the stations' names and directions."""
 
     # Every stop's name (a parent station's and each of its platforms'), by GTFS stop id.
     names: dict[str, str]
     # By GTFS parent station; empty when the station list couldn't be read.
     stations: dict[str, Station]
-    loaded_at: datetime
 
 
 @dataclass(frozen=True)
@@ -150,7 +146,7 @@ def read_static(gtfs_zip: bytes, stations_csv: str | None, loaded_at: datetime) 
             if (label := (row.get(column) or "").strip())
         }
         stations[stop_id] = Station(directions, frozenset((row.get("daytime_routes") or "").split()))
-    return StaticData(names, stations, loaded_at)
+    return StaticData(names=names, stations=stations, loaded_at=loaded_at)
 
 
 def _rows(text: str) -> list[dict[str, str]]:
@@ -213,37 +209,23 @@ def to_stop_departures(stop_id: str, parent: str, static: StaticData, snapshot: 
     )
 
 
-class MtaSubwayProvider:
+class MtaSubwayProvider(GtfsProvider[Literal["subway"], StaticData]):
     """Departures for New York City subway stations, from NYC Transit's GTFS-realtime feeds (keyless)."""
 
     id = "mta"
     name = keys.MTA
-    ttl_s = keys.DEPARTURES_TTL_S
-    interval_s = 30
-    # The feeds are fetched once a cycle however many stations, so a few large batches cost no more than one.
-    batch_size = 100
 
-    def __init__(self, session: requests.Session, now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+    def __init__(self, session: requests.Session, now: Callable[[], datetime] = utc_now) -> None:
         """Ask the MTA through `session`; `now` stamps fetched_at (a parameter for the tests)."""
-        self.session = session
-        self.calls = CallCounter()
-        self.now = now
-        self.static: StaticData | None = None
+        super().__init__(session, now)
         self.snapshot: Snapshot | None = None
 
-    def output_key(self, item_id: str) -> str:
-        """Write to the shared departures namespace."""
-        return keys.departures(item_id)
-
-    async def fetch(self, ids: list[str]) -> dict[str, StopDepartures]:
+    def _fetch_batch(self, ids: list[str]) -> dict[str, StopDepartures]:
         """Fetch the stations' departures, leaving out (and logging) those the MTA doesn't know or couldn't answer for.
 
         Raises (failing the batch) if the static GTFS has never been loaded or no feed could be fetched.
         """
-        return await asyncio.to_thread(self._fetch_blocking, ids)
-
-    def _fetch_blocking(self, ids: list[str]) -> dict[str, StopDepartures]:
-        static = self._static()
+        static = self._static("subway")
         snapshot = self._snapshot()
         results: dict[str, StopDepartures] = {}
         for stop_id in ids:
@@ -267,25 +249,20 @@ class MtaSubwayProvider:
             return True
         return any(station.lines & FEEDS[suffix] for suffix in snapshot.failed)
 
-    def _static(self) -> StaticData:
-        """Return the static data, loaded again if it's older than STATIC_EVERY; the last one if that fails."""
-        now = self.now()
-        if self.static is not None and now - self.static.loaded_at < STATIC_EVERY:
-            return self.static
-        try:
-            response = self.session.get(STATIC_GTFS_URL, timeout=60)
-            response.raise_for_status()
-            static = read_static(response.content, self._stations_csv(), now)
-        except Exception as e:
-            if self.static is None:
-                raise
-            logger.warning("Couldn't load the MTA's static GTFS again; keeping the last: %s", error_reason(e))
-            # Not asked again until a cycle STATIC_EVERY on.
-            self.static = StaticData(self.static.names, self.static.stations, now)
-            return self.static
-        if not static.stations and self.static is not None:
-            static = StaticData(static.names, self.static.stations, now)
-        self.static = static
+    def _static_name(self, network: Literal["subway"]) -> str:  # noqa: ARG002 -- the only one
+        return "the MTA's static GTFS"
+
+    def _load_static(
+        self,
+        network: Literal["subway"],  # noqa: ARG002 -- the only one
+        last: StaticData | None,
+        now: datetime,
+    ) -> StaticData:
+        response = self.session.get(STATIC_GTFS_URL, timeout=60)
+        response.raise_for_status()
+        static = read_static(response.content, self._stations_csv(), now)
+        if not static.stations and last is not None:
+            static = replace(static, stations=last.stations)
         logger.info(
             "Loaded the MTA's static GTFS: %d stops, %d stations listed", len(static.names), len(static.stations)
         )
@@ -309,10 +286,7 @@ class MtaSubwayProvider:
         snapshot = Snapshot(fetched_at=now)
         for suffix in FEEDS:
             try:
-                response = self.session.get(FEEDS_URL + suffix, timeout=DEFAULT_TIMEOUT)
-                response.raise_for_status()
-                feed = gtfs_realtime_pb2.FeedMessage()
-                feed.ParseFromString(response.content)
+                feed = self._read_feed(FEEDS_URL + suffix)
             except Exception as e:  # noqa: BLE001 -- one feed mustn't lose the others' stations
                 logger.warning("Couldn't fetch the MTA's nyct/gtfs%s feed: %s", suffix, error_reason(e))
                 snapshot.failed.add(suffix)
@@ -380,7 +354,7 @@ def to_stored_alerts(payload: dict[str, Any], fetched_at: datetime) -> StoredMta
     return StoredMtaAlerts(fetched_at=fetched_at, alerts=alerts)
 
 
-class MtaAlertsProvider:
+class MtaAlertsProvider(SingleAnswerProvider[StoredMtaAlerts]):
     """The subway's service alerts, for the whole network at once (keyless), while any station is subscribed."""
 
     id = "mta-alerts"
@@ -391,27 +365,11 @@ class MtaAlertsProvider:
     # Every subscribed station in one batch, so the feed is fetched once a cycle.
     batch_size = 10_000
 
-    def __init__(self, session: requests.Session, now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
-        """Ask the MTA through `session`; `now` stamps fetched_at (a parameter for the tests)."""
-        self.session = session
-        self.calls = CallCounter()
-        self.now = now
-
     def output_key(self, item_id: str) -> str:  # noqa: ARG002 -- one key for the whole subway
         """Write to `v1:notices:mta-alerts`, whichever station: the one answer is for the whole subway."""
         return keys.MTA_ALERTS
 
-    async def fetch(self, ids: list[str]) -> dict[str, StoredMtaAlerts]:
-        """Fetch the subway's alerts if any station is subscribed; raises if the MTA can't be asked.
-
-        Returned under one of the stations only: the runner writes a result per id, and every one would go to the same
-        key. A failure raises, failing the batch, so the key keeps the last alerts until they expire.
-        """
-        if not ids:
-            return {}
-        return {ids[0]: await asyncio.to_thread(self._fetch_blocking)}
-
-    def _fetch_blocking(self) -> StoredMtaAlerts:
+    def _fetch_answer(self) -> StoredMtaAlerts:
         fetched_at = self.now()
         response = self.session.get(ALERTS_URL, timeout=DEFAULT_TIMEOUT)
         response.raise_for_status()
@@ -426,8 +384,6 @@ def main() -> None:
     # countdown_shared's retrying sessions: retry connection errors and 502/503/504 with backoff. One each, as the two
     # run their batches in worker threads at once, and a requests session isn't shared across threads.
     providers = [MtaSubwayProvider(retrying_session()), MtaAlertsProvider(retrying_session())]
-    for provider in providers:
-        provider.calls.watch(provider.session)
     asyncio.run(serve_all(providers, Settings.from_env()))
 
 

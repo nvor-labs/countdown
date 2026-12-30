@@ -47,9 +47,9 @@ import requests
 from countdown_api import internal
 from countdown_api import keys as store_keys
 from countdown_api.models import PodcastProgress, StoredPodcasts
-from countdown_providers.api_calls import CallCounter
 from countdown_providers.broker import InternalApiError
 from countdown_providers.config import Settings
+from countdown_providers.devices import BrokerProvider
 from countdown_providers.nrk import client as nrk
 from countdown_providers.nrk import podcasts
 from countdown_providers.runner import serve
@@ -69,8 +69,6 @@ INTERVAL_S = 15 * 60
 # A device read this much less than INTERVAL_S ago counts as read at the last tick: a tick's cycle starts on the tick,
 # give or take the event loop's timer, so its devices were read a whole interval ago, not more.
 TICK_SLACK_S = 60
-# More than a shard ever has: every subscribed device is one batch, so a cycle shares what it reads (see the module).
-ONE_BATCH = 1_000_000
 # The store contract's listNrkTargets.
 TARGETS_PATH = internal.LIST_NRK_TARGETS.path()
 
@@ -114,14 +112,13 @@ class _Cycle:
     progress: dict[tuple[str, str], dict[str, PodcastProgress] | None] = field(default_factory=dict)
 
 
-class NrkProvider:
+class NrkProvider(BrokerProvider):
     """Reads every subscribed touchscreen's podcasts from NRK each cycle."""
 
     id = "nrk"
     name = store_keys.NRK
     ttl_s = store_keys.PODCASTS_TTL_S
     interval_s = INTERVAL_S
-    batch_size = ONE_BATCH
 
     def __init__(
         self,
@@ -136,11 +133,10 @@ class NrkProvider:
         NRK is asked through `session` (a new one by default), used only from the worker thread. `clock` gives the
         time in epoch seconds (for the tests).
         """
-        self.client = client
+        self.session = session or requests.Session()
+        super().__init__(client, self.session)
         self.redis = redis
         self.clock = clock
-        self.session = session or requests.Session()
-        self.calls = CallCounter()
         # By device id: what it was last read for, and when, so a nudge reads only the devices that changed.
         self._read: dict[str, _Read] = {}
 
@@ -366,7 +362,6 @@ def main() -> None:
     # One client for the runner and the lists the provider checks are stored.
     redis = settings.redis()
     provider = NrkProvider(client, redis)
-    provider.calls.watch(provider.session)
     asyncio.run(serve(provider, settings, redis=redis))
 
 

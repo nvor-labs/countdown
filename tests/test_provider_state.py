@@ -334,7 +334,7 @@ def test_every_provider_counts_the_calls_to_its_api_and_no_others(served):
             session.get("https://api.test/")
 
             counts = {other: served[other].calls.counts().server_error for other in served}
-            assert {other for other, count in counts.items() if count} == {provider_id}
+            assert {other: count for other, count in counts.items() if count} == {provider_id: 1}
             provider.calls = CallCounter()
     assert served["music"].art.session is not spotify_api.SESSION
 

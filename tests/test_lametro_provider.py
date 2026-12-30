@@ -16,11 +16,11 @@ import requests
 import responses
 from google.transit import gtfs_realtime_pb2
 
+from countdown_providers.gtfs import STATIC_EVERY
 from countdown_providers.lametro.main import (
     BUS_GTFS_URL,
     FEED_URL,
     RAIL_GTFS_URL,
-    STATIC_EVERY,
     LaMetroProvider,
     base_route,
     parse_stop_id,

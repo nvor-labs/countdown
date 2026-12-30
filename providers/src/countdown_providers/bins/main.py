@@ -28,11 +28,11 @@ providers'.
 import asyncio
 import logging
 import os
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
-from countdown_providers.api_calls import CallCounter
+from countdown_providers.base import BatchProvider, utc_now
 from countdown_providers.bins.nyc311 import CollectionsCalendar
 from countdown_providers.config import Settings
 from countdown_providers.runner import serve
@@ -110,7 +110,7 @@ def _day(text: object) -> date | None:
         return None
 
 
-class BinsProvider:
+class BinsProvider(BatchProvider[StoredBinCollections]):
     """Each household's bin collection days, from Binable (with an API key)."""
 
     id = "bins"
@@ -126,13 +126,11 @@ class BinsProvider:
         self,
         session: requests.Session,
         api_key: str | None,
-        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        now: Callable[[], datetime] = utc_now,
     ) -> None:
         """Ask Binable through `session` with `api_key`, if any; `now` stamps fetched_at (for the tests)."""
-        self.session = session
-        self.calls = CallCounter()
+        super().__init__(session, now)
         self.headers = {"Authorization": f"ApiKey {api_key}"} if api_key else {}
-        self.now = now
         # Until when Binable isn't asked, after a 429; None while it may be.
         self.rate_limited_until: datetime | None = None
         self.new_york_calendar = CollectionsCalendar(session, now)
@@ -141,12 +139,8 @@ class BinsProvider:
         """Write to `v1:bins:<SHA1 of the address>`."""
         return keys.bins(item_id)
 
-    async def fetch(self, ids: list[str]) -> dict[str, StoredBinCollections]:
+    def _fetch_batch(self, ids: list[str]) -> dict[str, StoredBinCollections]:
         """Fetch each address's collection days, leaving out (and logging, by count) any whose request fails."""
-        # One thread for the whole batch, one address after another: the requests session isn't shared across threads.
-        return await asyncio.to_thread(self._fetch_blocking, ids)
-
-    def _fetch_blocking(self, ids: list[str]) -> dict[str, StoredBinCollections]:
         results: dict[str, StoredBinCollections] = {}
         failed = 0
         for asked, member in enumerate(ids):
@@ -202,7 +196,6 @@ def main() -> None:
         logger.warning("No BINABLE_API_KEY: asking Binable anonymously, at its tighter rate limits")
     # countdown_shared's retrying session: retries connection errors and 502/503/504 with backoff (never a 429).
     provider = BinsProvider(retrying_session(), api_key)
-    provider.calls.watch(provider.session)
     asyncio.run(serve(provider, Settings.from_env()))
 
 

@@ -33,10 +33,10 @@ The lookups are synchronous (requests), so each batch runs in a worker thread (a
 
 import asyncio
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
-from countdown_providers.api_calls import CallCounter
+from countdown_providers.base import BatchProvider, utc_now
 from countdown_providers.config import Settings
 from countdown_providers.runner import serve
 from countdown_shared.core.http_session import retrying_session
@@ -60,7 +60,7 @@ logger = logging.getLogger(__name__)
 LOOKUP_EVERY = timedelta(days=1)
 
 
-class LocationsProvider:
+class LocationsProvider(BatchProvider[StoredLocation]):
     """Where the subscribed postcodes are, from postcodes.io, Kartverket and Zippopotam (all keyless)."""
 
     id = "locations"
@@ -74,14 +74,12 @@ class LocationsProvider:
     # Published on (by the runner) after writing a place that's new or has moved (is_news).
     announces = keys.LOCATION_CHANGED
 
-    def __init__(self, session: requests.Session, now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+    def __init__(self, session: requests.Session, now: Callable[[], datetime] = utc_now) -> None:
         """Ask postcodes.io, Kartverket and Zippopotam through `session`.
 
         `now` stamps fetched_at (a parameter for the tests).
         """
-        self.session = session
-        self.calls = CallCounter()
-        self.now = now
+        super().__init__(session, now)
         # Postcode -> what was last looked up for it. Only grows (a hundred bytes or so each), like the other place
         # providers' caches.
         self.locations: dict[str, StoredLocation] = {}
@@ -102,12 +100,8 @@ class LocationsProvider:
         self.announced[item_id] = written.location
         return True
 
-    async def fetch(self, ids: list[str]) -> dict[str, StoredLocation]:
+    def _fetch_batch(self, ids: list[str]) -> dict[str, StoredLocation]:
         """Return where each postcode is, or that it doesn't exist; leaves out one that couldn't be looked up yet."""
-        # One thread for the whole batch, one request after another: the requests session isn't shared across threads.
-        return await asyncio.to_thread(self._fetch_blocking, ids)
-
-    def _fetch_blocking(self, ids: list[str]) -> dict[str, StoredLocation]:
         results: dict[str, StoredLocation] = {}
         for postcode in ids:
             location = self._location(postcode)
@@ -154,7 +148,6 @@ def main() -> None:
     configure_logging()
     # countdown_shared's retrying session: retries connection errors and 502/503/504 with backoff.
     provider = LocationsProvider(retrying_session())
-    provider.calls.watch(provider.session)
     asyncio.run(serve(provider, Settings.from_env()))
 
 

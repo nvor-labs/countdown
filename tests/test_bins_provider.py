@@ -243,7 +243,6 @@ def test_after_a_429_the_cycles_later_batches_wait_too(caplog):
 @responses.activate
 def test_a_429_is_backing_off_for_the_hour_it_waits():
     bins = provider()
-    bins.calls.watch(bins.session)
     responses.post(BINABLE_URL, status=429)
 
     fetch(bins, [OSLO])

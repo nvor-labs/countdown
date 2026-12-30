@@ -18,16 +18,16 @@ import asyncio
 import logging
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
-from countdown_providers.api_calls import CallCounter
+from countdown_providers.base import utc_now
 from countdown_providers.config import Settings
+from countdown_providers.locations.place_notices import UkPlaceNoticesProvider
 from countdown_providers.locations.reader import LocationReader
 from countdown_providers.runner import serve
 from countdown_shared.core.http_session import DEFAULT_TIMEOUT, retrying_session
 from countdown_shared.core.log_format import configure_logging, error_reason
-from countdown_shared.notices.location import FULL_POSTCODE
 from countdown_shared.notices.met_office_feed import region_for
 from countdown_shared.store import keys
 from countdown_shared.store.met_office import FeedItem, StoredMetOfficeWarnings
@@ -65,17 +65,15 @@ class Feed:
     items: list[FeedItem] | None
 
 
-class MetOfficeProvider:
+class MetOfficeProvider(UkPlaceNoticesProvider[StoredMetOfficeWarnings]):
     """Weather warnings for the subscribed UK postcodes, from the Met Office's regional feeds (keyless)."""
 
     id = "met-office"
-    name = keys.POSTCODE
+    notices = "Met Office warnings"
     # Six cycles: a provider that's down shows as missing warnings within half an hour, not as old ones.
     ttl_s = keys.MET_OFFICE_TTL_S
     # Warnings are issued hours ahead and change rarely.
     interval_s = 5 * 60
-    # A cycle as soon as provider-locations places a new postcode (or moves one), not at the next tick.
-    wakes_on = (keys.LOCATION_CHANGED,)
     # The runner hands fetch() the postcodes a batch at a time, one batch after another, so a feed fetched less than
     # this long ago was fetched this cycle, and is used again rather than fetched again; the next tick's cycle is a
     # whole interval later, and one woken sooner (wakes_on) uses the feeds the last one fetched, asking only for new
@@ -86,16 +84,13 @@ class MetOfficeProvider:
         self,
         session: requests.Session,
         locations: LocationReader,
-        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        now: Callable[[], datetime] = utc_now,
     ) -> None:
         """Ask the Met Office through `session`, and the store where each postcode is through `locations`.
 
         `now` stamps fetched_at (a parameter for tests).
         """
-        self.session = session
-        self.locations = locations
-        self.calls = CallCounter()
-        self.now = now
+        super().__init__(session, locations, now)
         # Postcode -> where it was last read to be, and the Met Office region that's in: worked out again only if
         # provider-locations moves it, so region_for's warning about a place in no region it knows is logged once,
         # not every cycle. Only grows (a hundred bytes or so each), like provider-locations' own.
@@ -103,25 +98,11 @@ class MetOfficeProvider:
         # Region -> its feed as last fetched (or tried); at most one per region.
         self.feeds: dict[str, Feed] = {}
 
-    def covers(self, item_id: str) -> bool:
-        """Whether it's a UK postcode: the Met Office has no warnings for any other."""
-        return FULL_POSTCODE.fullmatch(item_id) is not None
-
     def output_key(self, item_id: str) -> str:
         """Write to `v1:notices:met-office:<place>`."""
         return keys.met_office(item_id)
 
-    async def fetch(self, ids: list[str]) -> dict[str, StoredMetOfficeWarnings]:
-        """Fetch the warnings for each UK postcode, leaving out (and logging) any that can't be placed or fetched."""
-        # UK postcodes only: a Norwegian one ("0150") gets MET Norway's warnings instead.
-        postcodes = [postcode for postcode in ids if self.covers(postcode)]
-        places = await self.locations.places(postcodes, notices="Met Office warnings")
-        if not places:
-            return {}
-        # One thread for the whole batch, one request after another: the requests session isn't shared across threads.
-        return await asyncio.to_thread(self._fetch_blocking, places)
-
-    def _fetch_blocking(self, places: dict[str, Postcode]) -> dict[str, StoredMetOfficeWarnings]:
+    def _fetch_places(self, places: dict[str, Postcode]) -> dict[str, StoredMetOfficeWarnings]:
         results: dict[str, StoredMetOfficeWarnings] = {}
         for postcode, location in places.items():
             region = self._region(postcode, location)
@@ -169,9 +150,7 @@ def main() -> None:
     # One client for the runner and the locations it reads.
     redis = settings.redis()
     # countdown_shared's retrying session: retries connection errors and 502/503/504 with backoff.
-    session = retrying_session()
-    provider = MetOfficeProvider(session, LocationReader(redis))
-    provider.calls.watch(session)
+    provider = MetOfficeProvider(retrying_session(), LocationReader(redis))
     asyncio.run(serve(provider, settings, redis=redis))
 
 

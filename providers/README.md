@@ -296,11 +296,23 @@ fetches it. Changing `SHARD_COUNT` moves most ids, which is harmless.
 1. Add its stored model to `countdown_shared/store/models.py` (subclass `Stored`, which carries `fetched_at`) and, if it's
    new, its key builder to `keys.py`.
 2. Add `countdown_providers/<name>/main.py` with a class matching the `Provider` protocol (`provider.py`): `id` (its
-   own), `calls` (a `CallCounter`, which its `main()` has watch its session), `name` (the `v1:sub:<name>` set it reads),
-   `ttl_s`, `interval_s`, `output_key(id)` and `async fetch(ids)`. `fetch` returns a model per id it fetched and
-   leaves out (and logs) the rest rather than raising. If its ids say where a screen is, log failures with `log_format.error_reason(e)`, not `e`, and read postcodes' places with `LocationReader` (and
-   `wakes_on = (keys.LOCATION_CHANGED,)`) rather than look them up. One that fetches the same thing for every screen
-   sets `fixed_ids` instead (`bank_holidays/main.py`).
+   own), `calls`, `name` (the `v1:sub:<name>` set it reads), `ttl_s`, `interval_s`, `output_key(id)` and
+   `async fetch(ids)`, which returns a model per id it fetched and leaves out (and logs) the rest rather than raising.
+   If its ids say where a screen is, log failures with `log_format.error_reason(e)`, not `e`. One that fetches the same
+   thing for every screen sets `fixed_ids` instead of reading a set (`bank_holidays/main.py`). Inherit the class that
+   fits, which has most of this:
+
+   | Class | For a provider that |
+   | --- | --- |
+   | `BaseProvider` (`base.py`) | fits none of the others. It makes `calls`, which counts the calls through the session it's given, or that `calls.watch(session)` is called with later. |
+   | `SessionProvider` | asks its API through one session. `_fetch_each` skips (and logs) an id that fails. |
+   | `BatchProvider` | needs nothing but that session for a batch: it writes `_fetch_batch(ids)`, run in a worker thread. |
+   | `SingleAnswerProvider` | gets one answer for every id. |
+   | `PlaceNoticesProvider`, `UkPlaceNoticesProvider` (`locations/place_notices.py`) | writes notices about postcodes, whose places it reads with `LocationReader` rather than look them up. |
+   | `GtfsProvider` (`gtfs.py`) | reads departures from GTFS-realtime feeds. |
+   | `BrokerProvider`, `DeviceProvider`, `BurstProvider` (`devices.py`) | asks the broker which devices to fetch; also writes their keys itself; also runs faster while one is active. |
+
+   `departures.py` has mixins for one that writes departures, and one that looks each stop up once.
 3. Give it a `main()` that calls `asyncio.run(serve(provider, Settings.from_env()))`, and add it to
    `[project.scripts]` in `pyproject.toml` as `countdown-provider-<name>`.
 4. Add the script to `UNDEPLOYED` in `dev/smoke_cluster.py`: the image's smoke test then runs it without a Deployment.

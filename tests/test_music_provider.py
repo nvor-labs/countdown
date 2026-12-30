@@ -28,18 +28,15 @@ from countdown_api import fixtures
 from countdown_api import keys as store_keys
 from countdown_providers.broker import InternalApiError
 from countdown_providers.config import SYNC_REDIS_TIMEOUT_S, Settings
+from countdown_providers.devices import BURST_INTERVAL_S, PACE_S
 from countdown_providers.music import album_art, main, spotify_api
 from countdown_providers.music.album_art import ART_TTL_S, MAX_ART_BYTES, AlbumArt, art_key, art_url, art_urls
 from countdown_providers.music.main import (
-    BURST_INTERVAL_S,
     INTERVAL_S,
-    PACE_S,
-    PACE_TTL_S,
     PLAYER_TTL_S,
     TOP_INTERVAL_S,
     TOP_TTL_S,
     MusicProvider,
-    pace_key,
     player_key,
     top_key,
 )
@@ -61,6 +58,10 @@ SPOTIFY_URL = COVERS["spotify"]["url"]
 # A cover on another host than Spotify's, for the tests of the covers alone.
 ELSEWHERE_URL = "https://images.example.com/cover/300.jpg"
 ELSEWHERE_KEY = art_key(ELSEWHERE_URL)
+
+
+def pace_key(device_id):
+    return store_keys.pace(store_keys.SPOTIFY, device_id)
 
 
 def _response(body=None, status_code=200, headers=None):
@@ -289,7 +290,6 @@ def test_is_the_contracts_source_keys_and_ttls(provider):
     assert pace_key("device-1") == "v1:pace:spotify:device-1"
     assert provider.ttl_s == PLAYER_TTL_S == store_keys.SPOTIFY_TTL_S
     assert TOP_TTL_S == store_keys.SPOTIFY_TOP_TTL_S
-    assert PACE_TTL_S == store_keys.PACE_TTL_S
     assert provider.interval_s == INTERVAL_S
 
 
@@ -803,7 +803,7 @@ def test_a_playing_track_asks_for_a_faster_refresh_and_queues_a_render(runner, p
     _run(runner)
 
     assert store.get(pace_key(device_id)) == str(PACE_S)
-    assert 0 < store.ttl(pace_key(device_id)) <= PACE_TTL_S
+    assert 0 < store.ttl(pace_key(device_id)) <= store_keys.PACE_TTL_S
     assert _jobs(store) == [device_id]
     assert provider.interval_s == BURST_INTERVAL_S
 

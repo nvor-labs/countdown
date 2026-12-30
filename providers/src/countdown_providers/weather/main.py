@@ -20,10 +20,9 @@ places have no forecast is in Redis: the keys in `v1:sub:weather` without a `v1:
 import asyncio
 import logging
 import re
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from countdown_providers.api_calls import CallCounter
+from countdown_providers.base import BatchProvider, utc_now
 from countdown_providers.config import Settings
 from countdown_providers.runner import serve
 from countdown_shared.core.http_session import retrying_session
@@ -34,6 +33,7 @@ from countdown_shared.weather.open_meteo import fetch_forecast, place_coordinate
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from datetime import datetime
 
     import requests
 
@@ -49,7 +49,7 @@ def place_id_of(location: str) -> int | None:
     return int(match[1]) if match else None
 
 
-class WeatherProvider:
+class WeatherProvider(BatchProvider[StoredForecast]):
     """Weather for the subscribed places, from Open-Meteo (keyless, so no API key)."""
 
     id = "weather"
@@ -60,14 +60,12 @@ class WeatherProvider:
     # Published on (by the runner) after writing a forecast that's news (is_news).
     announces = keys.WEATHER_CHANGED
 
-    def __init__(self, session: requests.Session, now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+    def __init__(self, session: requests.Session, now: Callable[[], datetime] = utc_now) -> None:
         """Ask Open-Meteo through `session`.
 
         `now` stamps fetched_at (a parameter for the tests).
         """
-        self.session = session
-        self.calls = CallCounter()
-        self.now = now
+        super().__init__(session, now)
         # Location key -> (latitude, longitude). Places don't move, so this only grows (a few dozen bytes each).
         self.coordinates: dict[str, tuple[float, float]] = {}
         # Location key -> when its last written forecast was fetched (is_news). Only grows, as `coordinates` does.
@@ -86,23 +84,13 @@ class WeatherProvider:
         self.announced[item_id] = written.fetched_at
         return previous is None or (written.fetched_at - previous).total_seconds() >= self.ttl_s
 
-    async def fetch(self, ids: list[str]) -> dict[str, StoredForecast]:
+    def _fetch_batch(self, ids: list[str]) -> dict[str, StoredForecast]:
         """Fetch each place's forecast, leaving out (and logging) any that fail or that aren't a place's key."""
-        # One thread for the whole batch, one place after another: the requests session isn't shared across threads.
-        return await asyncio.to_thread(self._fetch_blocking, ids)
-
-    def _fetch_blocking(self, ids: list[str]) -> dict[str, StoredForecast]:
-        """Fetch the forecasts for `ids`."""
-        results: dict[str, StoredForecast] = {}
-        for location in ids:
-            try:
-                forecast = self._fetch_place(location)
-            except Exception as e:  # noqa: BLE001 -- one bad place mustn't lose the rest of the batch
-                logger.warning("Couldn't fetch the weather for a subscribed place: %s", error_reason(e))
-                continue
-            if forecast is not None:
-                results[location] = forecast
-        return results
+        return self._fetch_each(
+            ids,
+            self._fetch_place,
+            lambda _, e: logger.warning("Couldn't fetch the weather for a subscribed place: %s", error_reason(e)),
+        )
 
     def _fetch_place(self, location: str) -> StoredForecast | None:
         """Fetch the forecast where the place is; None for a key that isn't a picked place's."""
@@ -129,7 +117,6 @@ def main() -> None:
     configure_logging()
     # countdown_shared's retrying session: retries connection errors and 502/503/504 with backoff.
     provider = WeatherProvider(retrying_session())
-    provider.calls.watch(provider.session)
     asyncio.run(serve(provider, Settings.from_env()))
 
 

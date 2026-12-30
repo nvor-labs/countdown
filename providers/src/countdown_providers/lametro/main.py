@@ -38,15 +38,16 @@ import logging
 import os
 import zipfile
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Literal
 
 from google.transit import gtfs_realtime_pb2
 
-from countdown_providers.api_calls import CallCounter
+from countdown_providers.base import utc_now
 from countdown_providers.config import Settings
+from countdown_providers.gtfs import FEED_REUSE, GtfsProvider, StaticGtfs
 from countdown_providers.runner import serve
-from countdown_shared.core.http_session import DEFAULT_TIMEOUT, retrying_session
+from countdown_shared.core.http_session import retrying_session
 from countdown_shared.core.log_format import configure_logging, error_reason
 from countdown_shared.store import keys
 from countdown_shared.store.models import Departure, StopDepartures
@@ -84,10 +85,6 @@ FEEDS: dict[Kind, Feed] = {
 # Each rail line's letter, by its GTFS route_id: Metro's rail routes have no route_short_name.
 RAIL_LETTERS = {"801": "A", "802": "B", "803": "C", "804": "E", "805": "D", "807": "K"}
 STOP_PREFIX = "LAMETRO:"
-# How long the feeds fetched for one batch serve the next: the rest of the cycle's batches, not the next cycle's.
-FEED_REUSE = timedelta(seconds=15)
-# How often the static GTFS is loaded again: the bus routes change at each shake-up.
-STATIC_EVERY = timedelta(days=1)
 # The most departures kept for a stop, soonest first: more than any screen shows.
 PER_STOP = 20
 # The static GTFS's download can be 22 MB (bus).
@@ -125,8 +122,8 @@ class Trip:
     destination: str
 
 
-@dataclass(frozen=True)
-class StaticData:
+@dataclass(frozen=True, kw_only=True)
+class StaticData(StaticGtfs):
     """One feed's static GTFS, kept to what departures need."""
 
     # The stops a subscription may name, each with the stops its trains or buses call at: a rail station's platforms,
@@ -138,7 +135,6 @@ class StaticData:
     lines: dict[str, str]
     # By trip id.
     trips: dict[str, Trip]
-    loaded_at: datetime
 
     def line_of(self, route_id: str) -> str:
         """Return the line of a realtime route id."""
@@ -334,44 +330,30 @@ def to_stop_departures(
     )
 
 
-class LaMetroProvider:
+class LaMetroProvider(GtfsProvider[Kind, StaticData]):
     """Departures for LA Metro rail stations and bus stops, from Swiftly's GTFS-realtime feeds (SWIFTLY_API_KEY)."""
 
     id = "lametro"
     name = keys.LAMETRO
-    ttl_s = keys.DEPARTURES_TTL_S
-    interval_s = 30
-    # Each feed is fetched once a cycle however many stops, so a few large batches cost no more than one.
-    batch_size = 100
 
     def __init__(
         self,
         session: requests.Session,
         api_key: str | None,
-        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        now: Callable[[], datetime] = utc_now,
     ) -> None:
         """Ask Swiftly through `session` with `api_key` (none: write nothing); `now` stamps fetched_at."""
-        self.session = session
-        self.calls = CallCounter()
+        super().__init__(session, now)
         self.api_key = api_key
-        self.now = now
-        self.static: dict[Kind, StaticData] = {}
         self.snapshots: dict[Kind, Snapshot] = {}
         if not api_key:
             logger.warning("No SWIFTLY_API_KEY: LA Metro's departures won't be fetched")
 
-    def output_key(self, item_id: str) -> str:
-        """Write to the shared departures namespace."""
-        return keys.departures(item_id)
-
-    async def fetch(self, ids: list[str]) -> dict[str, StopDepartures]:
+    def _fetch_batch(self, ids: list[str]) -> dict[str, StopDepartures]:
         """Fetch the stops' departures, leaving out (and logging) those Metro doesn't know or couldn't answer for.
 
         Raises (failing the batch) if none of the feeds its stops need could be read.
         """
-        return await asyncio.to_thread(self._fetch_blocking, ids)
-
-    def _fetch_blocking(self, ids: list[str]) -> dict[str, StopDepartures]:
         if not self.api_key:
             return {}
         wanted: dict[str, tuple[Kind, str]] = {}
@@ -413,25 +395,14 @@ class LaMetroProvider:
                 ready[kind] = (static, snapshot)
         return ready
 
-    def _static(self, kind: Kind) -> StaticData:
-        """Return the feed's static data, loaded again if older than STATIC_EVERY; the last one if that fails."""
-        now = self.now()
-        last = self.static.get(kind)
-        if last is not None and now - last.loaded_at < STATIC_EVERY:
-            return last
-        try:
-            response = self.session.get(FEEDS[kind].static_url, timeout=STATIC_TIMEOUT)
-            response.raise_for_status()
-            static = read_static(kind, response.content, now)
-        except Exception as e:
-            if last is None:
-                raise
-            logger.warning("Couldn't load LA Metro's %s GTFS again; keeping the last: %s", kind, error_reason(e))
-            # Not asked again until a cycle STATIC_EVERY on.
-            self.static[kind] = StaticData(last.stops, last.names, last.lines, last.trips, now)
-            return self.static[kind]
-        self.static[kind] = static
-        logger.info("Loaded LA Metro's %s GTFS: %d stops, %d trips", kind, len(static.stops), len(static.trips))
+    def _static_name(self, network: Kind) -> str:
+        return f"LA Metro's {network} GTFS"
+
+    def _load_static(self, network: Kind, last: StaticData | None, now: datetime) -> StaticData:  # noqa: ARG002
+        response = self.session.get(FEEDS[network].static_url, timeout=STATIC_TIMEOUT)
+        response.raise_for_status()
+        static = read_static(network, response.content, now)
+        logger.info("Loaded LA Metro's %s GTFS: %d stops, %d trips", network, len(static.stops), len(static.trips))
         return static
 
     def _snapshot(self, kind: Kind, static: StaticData) -> Snapshot:
@@ -442,14 +413,10 @@ class LaMetroProvider:
             return last
         snapshot = Snapshot(fetched_at=now)
         try:
-            response = self.session.get(
+            feed = self._read_feed(
                 FEED_URL.format(agency=FEEDS[kind].agency),
-                headers={"Authorization": self.api_key or "", "Accept": "application/x-protobuf"},
-                timeout=DEFAULT_TIMEOUT,
+                {"Authorization": self.api_key or "", "Accept": "application/x-protobuf"},
             )
-            response.raise_for_status()
-            feed = gtfs_realtime_pb2.FeedMessage()
-            feed.ParseFromString(response.content)
             snapshot.calls = index_feed(feed, static)
         except Exception as e:  # noqa: BLE001 -- its stops keep what was stored
             logger.warning("Couldn't fetch LA Metro's %s feed: %s", FEEDS[kind].agency, error_reason(e))
@@ -463,7 +430,6 @@ def main() -> None:
     configure_logging()
     # countdown_shared's retrying session: retries connection errors and 502/503/504 with backoff.
     provider = LaMetroProvider(retrying_session(), os.environ.get("SWIFTLY_API_KEY") or None)
-    provider.calls.watch(provider.session)
     asyncio.run(serve(provider, Settings.from_env()))
 
 
