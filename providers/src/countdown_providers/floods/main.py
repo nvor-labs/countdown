@@ -29,12 +29,11 @@ from typing import TYPE_CHECKING
 
 from countdown_providers.base import utc_now
 from countdown_providers.config import Settings
-from countdown_providers.locations.place_notices import PlaceNoticesProvider
+from countdown_providers.locations.place_notices import UkPlaceNoticesProvider
 from countdown_providers.locations.reader import LocationReader
 from countdown_providers.runner import serve
 from countdown_shared.core.http_session import DEFAULT_TIMEOUT, retrying_session
 from countdown_shared.core.log_format import configure_logging, error_reason
-from countdown_shared.notices.location import FULL_POSTCODE
 from countdown_shared.notices.models import FloodAreasResponse, FloodWarningsResponse
 from countdown_shared.store import keys
 from countdown_shared.store.floods import StoredFloods
@@ -76,7 +75,7 @@ def fetch_flood_areas(session: requests.Session, latitude: float, longitude: flo
     return frozenset(area.notation for area in FloodAreasResponse.model_validate_json(response.content).items)
 
 
-class FloodsProvider(PlaceNoticesProvider[StoredFloods]):
+class FloodsProvider(UkPlaceNoticesProvider[StoredFloods]):
     """Flood warnings near the subscribed UK postcodes, from the Environment Agency (keyless, so no API key)."""
 
     id = "floods"
@@ -102,10 +101,6 @@ class FloodsProvider(PlaceNoticesProvider[StoredFloods]):
         # When the warnings in force were last asked for, and what they were (None if the EA couldn't be asked).
         self.in_force: tuple[datetime, FloodWarningsResponse | None] | None = None
 
-    def covers(self, item_id: str) -> bool:
-        """Whether it's a UK postcode: the Environment Agency has no warnings for any other."""
-        return FULL_POSTCODE.fullmatch(item_id) is not None
-
     def output_key(self, item_id: str) -> str:
         """Write to `v1:notices:floods:<place>`."""
         return keys.floods(item_id)
@@ -114,19 +109,21 @@ class FloodsProvider(PlaceNoticesProvider[StoredFloods]):
         fetched_at, in_force = self._in_force()
         if in_force is None:
             return {}
-        results: dict[str, StoredFloods] = {}
-        for postcode, place in places.items():
-            try:
-                areas = self._areas_near(postcode, (place.latitude, place.longitude))
-            except Exception as e:  # noqa: BLE001 -- one bad postcode mustn't lose the rest of the batch
-                # Not the error's own text: an HTTP error's quotes the URL, with the postcode's coordinates in it.
-                logger.warning("Couldn't fetch the flood areas near a subscribed postcode: %s", error_reason(e))
-                continue
+
+        def near(postcode: str) -> StoredFloods:
+            place = places[postcode]
+            areas = self._areas_near(postcode, (place.latitude, place.longitude))
             items = [warning for warning in in_force.items if warning.flood_area_id in areas]
-            results[postcode] = StoredFloods(
-                fetched_at=fetched_at, postcode=postcode, floods=FloodWarningsResponse(items=items)
-            )
-        return results
+            return StoredFloods(fetched_at=fetched_at, postcode=postcode, floods=FloodWarningsResponse(items=items))
+
+        return self._fetch_each(
+            places,
+            near,
+            # Not the error's own text: an HTTP error's quotes the URL, with the postcode's coordinates in it.
+            lambda _, e: logger.warning(
+                "Couldn't fetch the flood areas near a subscribed postcode: %s", error_reason(e)
+            ),
+        )
 
     def _in_force(self) -> tuple[datetime, FloodWarningsResponse | None]:
         """Return when the warnings in force were fetched, and what they were (None if the EA couldn't be asked).

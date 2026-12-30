@@ -12,10 +12,11 @@ from typing import TYPE_CHECKING
 
 from countdown_providers.base import BatchProvider, utc_now
 from countdown_providers.config import Settings
+from countdown_providers.departures import DeparturesMixin, StopLookupMixin
 from countdown_providers.runner import serve
 from countdown_shared.core.http_session import retrying_session
 from countdown_shared.core.log_format import configure_logging
-from countdown_shared.entur.entur_client import TransportMode
+from countdown_shared.entur.entur_client import EnturStop, TransportMode
 from countdown_shared.entur.entur_source import EnturSource
 from countdown_shared.store import keys
 from countdown_shared.store.models import Departure, StopDepartures
@@ -24,7 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from datetime import datetime
 
-    from countdown_shared.entur.entur_client import EnturDeparture, EnturStop
+    from countdown_shared.entur.entur_client import EnturDeparture
 
 logger = logging.getLogger(__name__)
 
@@ -57,48 +58,30 @@ def to_stop_departures(stop: EnturStop, departures: list[EnturDeparture], fetche
     )
 
 
-class EnturProvider(BatchProvider[StopDepartures]):
+class EnturProvider(DeparturesMixin, StopLookupMixin[EnturStop], BatchProvider[StopDepartures]):
     """Departures for Entur stops. Each stop is looked up once (its name and modes don't change), then only polled."""
 
     id = "entur"
     name = keys.ENTUR
-    ttl_s = keys.DEPARTURES_TTL_S
-    # As the TfL provider: well inside Entur's limits (see above), and twice as often as the pool draws a screen.
-    interval_s = 30
+    # Its interval is well inside Entur's limits (see above).
+    unknown_stop = "Entur doesn't know stop %s"
 
     def __init__(self, source: EnturSource, now: Callable[[], datetime] = utc_now) -> None:
         """Ask Entur through `source`; `now` stamps fetched_at and is when departures are asked from (for the tests)."""
         super().__init__(source.client.session, now)
         self.source = source
-        # NSR id -> the stop Entur resolved it to. Only grows; a stop is a few hundred bytes.
-        self.stops: dict[str, EnturStop] = {}
-
-    def output_key(self, item_id: str) -> str:
-        """Write to the shared departures namespace."""
-        return keys.departures(item_id)
+        self.stops = {}
 
     def _fetch_batch(self, ids: list[str]) -> dict[str, StopDepartures]:
         """Fetch the stops' departures, leaving out (and logging) any that fail or that Entur doesn't know."""
-        results: dict[str, StopDepartures] = {}
-        for stop_id in ids:
-            try:
-                departures = self._fetch_stop(stop_id)
-            except Exception as e:  # noqa: BLE001 -- one bad stop mustn't lose the rest of the batch
-                logger.warning("Couldn't fetch Entur stop %s: %s", stop_id, e)
-                continue
-            if departures is not None:
-                results[stop_id] = departures
-        return results
+        return self._fetch_each(
+            ids, self._fetch_stop, lambda stop_id, e: logger.warning("Couldn't fetch Entur stop %s: %s", stop_id, e)
+        )
 
     def _fetch_stop(self, stop_id: str) -> StopDepartures | None:
-        stop = self.stops.get(stop_id)
+        stop = self._stop(stop_id, self.source.resolve)
         if stop is None:
-            # Not cached when Entur doesn't know it, so a stop it learns about later is picked up.
-            stop = self.source.resolve(stop_id)
-            if stop is None:
-                logger.warning("Entur doesn't know stop %s", stop_id)
-                return None
-            self.stops[stop_id] = stop
+            return None
         fetched_at = self.now()
         return to_stop_departures(stop, self.source.departures(stop, now=fetched_at), fetched_at)
 

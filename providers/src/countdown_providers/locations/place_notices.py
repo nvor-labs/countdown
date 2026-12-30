@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel
 
 from countdown_providers.base import SessionProvider, utc_now
+from countdown_shared.notices.location import FULL_POSTCODE
 from countdown_shared.store import keys
 
 if TYPE_CHECKING:
@@ -54,3 +55,11 @@ class PlaceNoticesProvider[T: BaseModel](SessionProvider, ABC):
     @abstractmethod
     def _fetch_places(self, places: dict[str, Postcode]) -> dict[str, T]:
         """Fetch the notices at each of `places` (by postcode), in a worker thread, leaving out any that fail."""
+
+
+class UkPlaceNoticesProvider[T: BaseModel](PlaceNoticesProvider[T], ABC):
+    """A provider of the notices at each subscribed UK postcode."""
+
+    def covers(self, item_id: str) -> bool:
+        """Whether it's a UK postcode: the API has nothing for any other."""
+        return FULL_POSTCODE.fullmatch(item_id) is not None

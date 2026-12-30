@@ -54,9 +54,9 @@ from redis.exceptions import RedisError
 
 from countdown_api import internal
 from countdown_api import keys as store_keys
-from countdown_providers.base import BaseProvider
 from countdown_providers.broker import InternalApiError
 from countdown_providers.config import Settings
+from countdown_providers.devices import BurstProvider
 from countdown_providers.music import spotify_api
 from countdown_providers.music.album_art import AlbumArt, art_urls
 from countdown_providers.runner import serve
@@ -64,10 +64,9 @@ from countdown_shared.core.log_format import configure_logging, error_reason, wi
 from countdown_shared.store import render_queue
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable
 
     import redis
-    from pydantic import BaseModel
 
     from countdown_providers.broker import InternalClient
 
@@ -76,13 +75,6 @@ logger = logging.getLogger(__name__)
 # What's playing: fetched every minute, as often as the screens are rendered. The queue and the top lists are fetched
 # this often at most, however often the provider runs.
 INTERVAL_S = 60
-# While a device is playing, a cycle runs this often, for the position of its player (see the module docstring). The
-# fastest pace the broker allows (countdown-server's services/pace.py's HINT_FLOOR_S).
-BURST_INTERVAL_S = 20
-# The pace asked of the screen while something plays: as often as the cycles run.
-PACE_S = BURST_INTERVAL_S
-# The pace key lapses unless the next cycle renews it: three burst cycles, so one missed fetch doesn't slow the screen.
-PACE_TTL_S = store_keys.PACE_TTL_S
 # A full cycle is due when this much of INTERVAL_S has passed since the last: a little less, so the minute's cycle isn't
 # put off for another 20 s because it ran a moment before the last one's tick.
 FULL_AFTER_S = INTERVAL_S - 5
@@ -95,8 +87,6 @@ TOP_TTL_S = store_keys.SPOTIFY_TOP_TTL_S
 TIME_RANGES = ("long_term", "short_term")
 TOP_LIMIT = 5
 TOP_TYPES = ("tracks", "artists")
-# More than a shard ever has: every subscribed device is one batch, so a cycle asks for the targets once.
-ONE_BATCH = 1_000_000
 
 # The service the broker's targets name, and the part of the stored values that is Spotify's.
 SPOTIFY = "spotify"
@@ -109,11 +99,6 @@ DEFAULT_BACKOFF_S = 60
 def player_key(device_id: str) -> str:
     """Return the key of what a device's Spotify is playing (the store contract's)."""
     return store_keys.spotify(device_id)
-
-
-def pace_key(device_id: str) -> str:
-    """Return the key of the pace the music provider asks for while Spotify plays (the store contract's)."""
-    return store_keys.pace(store_keys.SPOTIFY, device_id)
 
 
 def top_key(device_id: str) -> str:
@@ -304,13 +289,13 @@ def retry_after(error: Exception) -> int | None:
     return max(int(header), 1) if str(header).isdigit() else DEFAULT_BACKOFF_S
 
 
-class MusicProvider(BaseProvider):
+class MusicProvider(BurstProvider):
     """Fetches every wanted device's music each cycle, faster while one of them is playing Spotify."""
 
     id = "music"
     name = store_keys.SPOTIFY
     ttl_s = PLAYER_TTL_S
-    batch_size = ONE_BATCH
+    idle_interval_s = INTERVAL_S
 
     def __init__(
         self,
@@ -324,43 +309,17 @@ class MusicProvider(BaseProvider):
 
         `clock` gives the time in epoch seconds (for the tests); `images` fetches the covers.
         """
-        super().__init__()
-        self.client = client
-        self.store = store
-        self.clock = clock
+        super().__init__(client, store, clock)
         self.art = AlbumArt(store, images)
-        # How many keys the last cycle wrote (not counting the covers), for its log line and the tests.
-        self.written = 0
         # When each device's top lists were last fetched.
         self._top_fetched: dict[str, float] = {}
         self._full: dict[str, FullCycle] = {}
-        # The devices whose last cycle found Spotify playing. A device whose fetch fails stays as it was, so one
-        # hiccup doesn't slow the screen in the middle of a track.
-        self._playing: set[str] = set()
         # When Spotify may be called again, after it answered 429.
         self._backoff_until = float("-inf")
-        # When the last cycle ran: the runner doesn't run one while nothing is subscribed, so a burst left from before
-        # then would never end.
-        self._cycled_at = float("-inf")
-
-    @property
-    def interval_s(self) -> float:
-        """Return BURST_INTERVAL_S while any device's Spotify is playing, else INTERVAL_S. The runner asks each wait."""
-        bursting = self._playing and self.clock() - self._cycled_at < INTERVAL_S
-        return BURST_INTERVAL_S if bursting else INTERVAL_S
 
     def output_key(self, item_id: str) -> str:
         """Return the player key: what the provider writes for each device (itself; see the module docstring)."""
         return player_key(item_id)
-
-    async def fetch(self, ids: list[str]) -> Mapping[str, BaseModel]:
-        """Fetch and write the devices among `ids` that the broker lists; return nothing for the runner to write.
-
-        Raises RedisError if Redis can't be written, which ends the cycle (the runner logs it); a failing device only
-        loses its own keys.
-        """
-        self.written = await asyncio.to_thread(self.run_cycle, ids)
-        return {}
 
     def run_cycle(self, ids: list[str]) -> int:
         """Fetch every wanted device among `ids` and write what came back; return how many of their keys were written.
@@ -383,7 +342,7 @@ class MusicProvider(BaseProvider):
         wanted_ids = set(wanted)
         self._top_fetched = {d: last for d, last in self._top_fetched.items() if d in wanted_ids}
         self._full = {d: last for d, last in self._full.items() if d in wanted_ids}
-        self._playing &= wanted_ids
+        self._active &= wanted_ids
         written = 0
         for device_id in wanted:
             try:
@@ -425,7 +384,7 @@ class MusicProvider(BaseProvider):
         playing = bool(playback and playback["is_playing"])
         with self.store.pipeline(transaction=False) as pipe:
             pipe.set(player_key(device_id), stored_player(last.fetched_at, last.queue, playback), ex=PLAYER_TTL_S)
-            self._write_pace(pipe, device_id, playing=playing)
+            self._write_pace(pipe, device_id, active=playing)
             pipe.execute()
         self._queue_render_if_bursting(device_id, playing=playing)
         return 1
@@ -451,7 +410,7 @@ class MusicProvider(BaseProvider):
         with self.store.pipeline(transaction=False) as pipe:
             pipe.set(player_key(device_id), stored_player(fetched_at, queue, playback), ex=PLAYER_TTL_S)
             if answer is not None:
-                self._write_pace(pipe, device_id, playing=playing)
+                self._write_pace(pipe, device_id, active=playing)
             if top:
                 pipe.set(top_key(device_id), stored(fetched_at, top), ex=TOP_TTL_S)
             pipe.execute()
@@ -467,19 +426,8 @@ class MusicProvider(BaseProvider):
 
         After the write, so the render reads the new position. Never raises: the tick draws the screen anyway.
         """
-        bursting = playing or device_id in self._playing
-        (self._playing.add if playing else self._playing.discard)(device_id)
-        if bursting:
+        if self._set_active(device_id, active=playing):
             render_queue.enqueue_pooled(self.store, [device_id])
-
-    @staticmethod
-    def _write_pace(pipe: redis.client.Pipeline, device_id: str, *, playing: bool) -> None:
-        """Queue the pace key: set while Spotify plays (the screen follows it), else deleted."""
-        key = pace_key(device_id)
-        if playing:
-            pipe.set(key, PACE_S, ex=PACE_TTL_S)
-        else:
-            pipe.delete(key)
 
     def _keep_art(self, device_id: str, queue: dict) -> None:
         """Store (or keep) the cover the device's player shows; a cover that fails only goes without.

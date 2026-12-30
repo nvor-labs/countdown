@@ -35,9 +35,10 @@ from pydantic import field_serializer
 
 from countdown_api import internal
 from countdown_api.models import StoredEnergy
-from countdown_providers.base import BaseProvider
+from countdown_providers.base import utc_now
 from countdown_providers.broker import InternalApiError
 from countdown_providers.config import Settings
+from countdown_providers.devices import BrokerProvider
 from countdown_providers.glow.glowmarkt import (
     DAILY,
     HOURLY,
@@ -128,7 +129,7 @@ def stored_value(account: Account, glow: GlowmarktAccount, now: datetime) -> Sto
     )
 
 
-class GlowProvider(BaseProvider):
+class GlowProvider(BrokerProvider):
     """Every subscribed Glow device's electricity readings, from Glowmarkt, with the accounts the broker has."""
 
     id = "glow"
@@ -137,22 +138,19 @@ class GlowProvider(BaseProvider):
     # without a fetch the key is gone and the energy panel says it's not available. The renderers keep no copy, so
     # this is the only expiry.
     ttl_s = keys.ENERGY_TTL_S
-    # Every id in one batch, so the accounts are asked for once a cycle.
-    batch_size = 1_000_000
 
     def __init__(
         self,
         client: InternalClient,
         *,
-        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        now: Callable[[], datetime] = utc_now,
         new_account: Callable[[str, str], GlowmarktAccount] = GlowmarktAccount,
     ) -> None:
         """Ask the broker's internal API through `client` (this provider's own: its session isn't shared).
 
         `now` dates the data and tells a tick from a nudge, and `new_account` signs in to Glowmarkt (for the tests).
         """
-        super().__init__()
-        self.client = client
+        super().__init__(client)
         self.now = now
         self.new_account = new_account
         # Kept between cycles, so a token is reused until Glowmarkt refuses it. By device id.

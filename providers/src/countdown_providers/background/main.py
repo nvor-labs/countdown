@@ -43,7 +43,7 @@ from countdown_api.models import (
 )
 from countdown_providers.background import logic
 from countdown_providers.background.logic import Context, Place
-from countdown_providers.base import BaseProvider
+from countdown_providers.base import BaseProvider, utc_now
 from countdown_providers.config import Settings
 from countdown_providers.runner import serve
 from countdown_shared.core.log_format import configure_logging
@@ -83,7 +83,7 @@ class BackgroundProvider(BaseProvider):
         redis: Redis,
         pictures: Redis,
         models: list[ImageModel],
-        now: Callable[[], datetime] = logic.utc_now,
+        now: Callable[[], datetime] = utc_now,
     ) -> None:
         """Read the store through `redis` (the runner's, which decodes) and the pictures' bytes through `pictures`.
 

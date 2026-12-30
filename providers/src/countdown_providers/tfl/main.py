@@ -23,6 +23,7 @@ from redis.exceptions import RedisError
 
 from countdown_providers.base import SessionProvider, utc_now
 from countdown_providers.config import Settings
+from countdown_providers.departures import DeparturesMixin, StopLookupMixin
 from countdown_providers.runner import serve_all
 from countdown_providers.tfl_timetable.main import BankHolidayReader, TflTimetableProvider
 from countdown_shared.core.http_session import retrying_session
@@ -84,13 +85,12 @@ def to_stop_departures(
     )
 
 
-class TflProvider(SessionProvider):
+class TflProvider(DeparturesMixin, StopLookupMixin[TflStop], SessionProvider):
     """Departures for TfL stops. Each stop is looked up once (its name and kind don't change), then only polled."""
 
     id = "tfl"
     name = keys.TFL
-    ttl_s = keys.DEPARTURES_TTL_S
-    interval_s = 30
+    unknown_stop = "TfL stop %s isn't a bus stop or Tube station"
 
     def __init__(
         self,
@@ -105,12 +105,7 @@ class TflProvider(SessionProvider):
         super().__init__(source.session, now)
         self.source = source
         self.timetables = timetables
-        # NaPTAN id -> the stop TfL resolved it to. Only grows; a stop is a few hundred bytes.
-        self.stops: dict[str, TflStop] = {}
-
-    def output_key(self, item_id: str) -> str:
-        """Write to the shared departures namespace."""
-        return keys.departures(item_id)
+        self.stops = {}
 
     async def fetch(self, ids: list[str]) -> dict[str, StopDepartures]:
         """Fetch the stops' departures, leaving out (and logging) any that fail or aren't stops TfL knows."""
@@ -119,25 +114,16 @@ class TflProvider(SessionProvider):
         return await asyncio.to_thread(self._fetch_blocking, ids, timetables)
 
     def _fetch_blocking(self, ids: list[str], timetables: dict[str, StoredTimetable]) -> dict[str, StopDepartures]:
-        results: dict[str, StopDepartures] = {}
-        for stop_id in ids:
-            try:
-                departures = self._fetch_stop(stop_id, timetables.get(stop_id))
-            except Exception as e:  # noqa: BLE001 -- one bad stop mustn't lose the rest of the batch
-                logger.warning("Couldn't fetch TfL stop %s: %s", stop_id, error_reason(e))
-                continue
-            if departures is not None:
-                results[stop_id] = departures
-        return results
+        return self._fetch_each(
+            ids,
+            lambda stop_id: self._fetch_stop(stop_id, timetables.get(stop_id)),
+            lambda stop_id, e: logger.warning("Couldn't fetch TfL stop %s: %s", stop_id, error_reason(e)),
+        )
 
     def _fetch_stop(self, stop_id: str, timetable: StoredTimetable | None) -> StopDepartures | None:
-        stop = self.stops.get(stop_id)
+        stop = self._stop(stop_id, self.source.resolve)
         if stop is None:
-            stop = self.source.resolve(stop_id)
-            if stop is None:
-                logger.warning("TfL stop %s isn't a bus stop or Tube station", stop_id)
-                return None
-            self.stops[stop_id] = stop
+            return None
         fetched_at = self.now()
         return to_stop_departures(stop, self.source.arrivals(stop), fetched_at, timetable)
 

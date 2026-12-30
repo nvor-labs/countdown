@@ -76,20 +76,21 @@ class NwsProvider(PlaceNoticesProvider[StoredNwsAlerts]):
         return keys.nws(item_id)
 
     def _fetch_places(self, places: dict[str, Postcode]) -> dict[str, StoredNwsAlerts]:
-        results: dict[str, StoredNwsAlerts] = {}
-        for zip_code, place in places.items():
-            fetched_at = self.now()
-            try:
-                response = self.session.get(
-                    NWS_ALERTS_URL, params={"point": point(place)}, headers=NWS_HEADERS, timeout=DEFAULT_TIMEOUT
-                )
-                response.raise_for_status()
-                alerts = to_alerts(response.json())
-            except Exception as e:  # noqa: BLE001 -- one place mustn't lose the rest of the batch
-                logger.warning("Couldn't fetch the NWS's alerts for a subscribed ZIP code: %s", error_reason(e))
-                continue
-            results[zip_code] = StoredNwsAlerts(fetched_at=fetched_at, postcode=zip_code, alerts=alerts)
-        return results
+        return self._fetch_each(
+            places,
+            lambda zip_code: self._fetch_place(zip_code, places[zip_code]),
+            lambda _, e: logger.warning(
+                "Couldn't fetch the NWS's alerts for a subscribed ZIP code: %s", error_reason(e)
+            ),
+        )
+
+    def _fetch_place(self, zip_code: str, place: Postcode) -> StoredNwsAlerts:
+        fetched_at = self.now()
+        response = self.session.get(
+            NWS_ALERTS_URL, params={"point": point(place)}, headers=NWS_HEADERS, timeout=DEFAULT_TIMEOUT
+        )
+        response.raise_for_status()
+        return StoredNwsAlerts(fetched_at=fetched_at, postcode=zip_code, alerts=to_alerts(response.json()))
 
 
 def main() -> None:

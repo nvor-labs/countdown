@@ -541,11 +541,6 @@ def with_image(images: list[dict[str, Any]], image: dict[str, Any]) -> list[dict
     return sorted([*kept, image], key=lambda each: datetime.fromisoformat(each["starts_at"]))
 
 
-def utc_now() -> datetime:
-    """Return the time now, in UTC."""
-    return datetime.now(UTC)
-
-
 # Rounded down to the minute, as the contract's example has them.
 def iso_minute(moment: datetime) -> str:
     """Return `moment` to the minute, with its offset ("2026-01-15T07:31:00+00:00")."""

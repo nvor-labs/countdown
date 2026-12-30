@@ -31,15 +31,14 @@ from datetime import datetime, timedelta
 from itertools import batched
 from typing import TYPE_CHECKING
 
-from countdown_providers.base import BatchProvider, SessionProvider, utc_now
+from countdown_providers.base import BatchProvider, SingleAnswerProvider, utc_now
 from countdown_providers.config import Settings
-from countdown_providers.locations.place_notices import PlaceNoticesProvider
+from countdown_providers.locations.place_notices import UkPlaceNoticesProvider
 from countdown_providers.locations.reader import LocationReader
 from countdown_providers.runner import serve_all
 from countdown_providers.shortening import Shortener
 from countdown_shared.core.http_session import retrying_session
 from countdown_shared.core.log_format import configure_logging, error_reason
-from countdown_shared.notices.location import FULL_POSTCODE
 from countdown_shared.notices.shortening import SUMMARY_MAX, squash
 from countdown_shared.notices.tfl_feed import LINE_STATUSES, ROAD_SEVERITIES, is_near
 from countdown_shared.openai import text as text_model
@@ -206,19 +205,21 @@ class TflStationProvider(BatchProvider[StoredStationDisruptions]):
 
     def _fetch_batch(self, ids: list[str]) -> dict[str, StoredStationDisruptions]:
         """Fetch each stop's disruptions, leaving out (and logging) any that fail."""
-        results: dict[str, StoredStationDisruptions] = {}
-        for stop_id in ids:
-            fetched_at = self.now()
-            try:
-                disruptions = self.tfl.stop_disruptions(stop_id)
-            except Exception as e:  # noqa: BLE001 -- one bad stop mustn't lose the rest of the batch
-                logger.warning("Couldn't fetch the disruptions at TfL stop %s: %s", stop_id, error_reason(e))
-                continue
-            results[stop_id] = StoredStationDisruptions(fetched_at=fetched_at, stop_id=stop_id, disruptions=disruptions)
-        return results
+        return self._fetch_each(
+            ids,
+            self._fetch_stop,
+            lambda stop_id, e: logger.warning(
+                "Couldn't fetch the disruptions at TfL stop %s: %s", stop_id, error_reason(e)
+            ),
+        )
+
+    def _fetch_stop(self, stop_id: str) -> StoredStationDisruptions:
+        return StoredStationDisruptions(
+            fetched_at=self.now(), stop_id=stop_id, disruptions=self.tfl.stop_disruptions(stop_id)
+        )
 
 
-class TflRoadProvider(PlaceNoticesProvider[StoredRoadDisruptions]):
+class TflRoadProvider(UkPlaceNoticesProvider[StoredRoadDisruptions]):
     """The serious and severe road disruptions near each UK postcode, from one request for all of London's."""
 
     id = "tfl-roads"
@@ -234,10 +235,6 @@ class TflRoadProvider(PlaceNoticesProvider[StoredRoadDisruptions]):
         """
         super().__init__(tfl.session, locations, now)
         self.tfl = tfl
-
-    def covers(self, item_id: str) -> bool:
-        """Whether it's a UK postcode: TfL has nothing to say about any other country's roads."""
-        return FULL_POSTCODE.fullmatch(item_id) is not None
 
     def output_key(self, item_id: str) -> str:
         """Write to `v1:notices:tfl-roads:<place>`."""
@@ -260,7 +257,7 @@ class TflRoadProvider(PlaceNoticesProvider[StoredRoadDisruptions]):
         }
 
 
-class TflNetworkStatusProvider(SessionProvider):
+class TflNetworkStatusProvider(SingleAnswerProvider[StoredNetworkStatus]):
     """Every Tube line's status and the Elizabeth line's, for every London touchscreen, from one request."""
 
     id = "tfl-network"
@@ -280,13 +277,10 @@ class TflNetworkStatusProvider(SessionProvider):
         """Write to `v1:notices:tfl-network`."""
         return keys.TFL_NETWORK
 
-    async def fetch(self, ids: list[str]) -> dict[str, StoredNetworkStatus]:
-        """Fetch the network's lines. Raises if TfL can't be asked, keeping the stored ones until they expire."""
-        if self.fixed_ids[0] not in ids:
-            return {}
-        return {self.fixed_ids[0]: await asyncio.to_thread(self._fetch_blocking)}
+    def _wants_answer(self, item_id: str) -> bool:
+        return item_id in self.fixed_ids
 
-    def _fetch_blocking(self) -> StoredNetworkStatus:
+    def _fetch_answer(self) -> StoredNetworkStatus:
         fetched_at = self.now()
         return StoredNetworkStatus(fetched_at=fetched_at, lines=self.tfl.mode_status(NETWORK_MODES))
 

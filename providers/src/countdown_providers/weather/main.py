@@ -86,16 +86,11 @@ class WeatherProvider(BatchProvider[StoredForecast]):
 
     def _fetch_batch(self, ids: list[str]) -> dict[str, StoredForecast]:
         """Fetch each place's forecast, leaving out (and logging) any that fail or that aren't a place's key."""
-        results: dict[str, StoredForecast] = {}
-        for location in ids:
-            try:
-                forecast = self._fetch_place(location)
-            except Exception as e:  # noqa: BLE001 -- one bad place mustn't lose the rest of the batch
-                logger.warning("Couldn't fetch the weather for a subscribed place: %s", error_reason(e))
-                continue
-            if forecast is not None:
-                results[location] = forecast
-        return results
+        return self._fetch_each(
+            ids,
+            self._fetch_place,
+            lambda _, e: logger.warning("Couldn't fetch the weather for a subscribed place: %s", error_reason(e)),
+        )
 
     def _fetch_place(self, location: str) -> StoredForecast | None:
         """Fetch the forecast where the place is; None for a key that isn't a picked place's."""

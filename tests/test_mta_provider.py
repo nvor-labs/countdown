@@ -17,11 +17,11 @@ import requests
 import responses
 from google.transit import gtfs_realtime_pb2
 
+from countdown_providers.gtfs import STATIC_EVERY
 from countdown_providers.mta.main import (
     ALERTS_URL,
     FEEDS,
     FEEDS_URL,
-    STATIC_EVERY,
     STATIC_GTFS_URL,
     STATIONS_URL,
     MtaAlertsProvider,

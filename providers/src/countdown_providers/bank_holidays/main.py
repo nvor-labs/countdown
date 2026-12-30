@@ -14,7 +14,7 @@ providers'.
 import asyncio
 import logging
 
-from countdown_providers.base import SessionProvider
+from countdown_providers.base import SingleAnswerProvider
 from countdown_providers.config import Settings
 from countdown_providers.runner import serve
 from countdown_shared.core.http_session import DEFAULT_TIMEOUT, retrying_session
@@ -29,7 +29,7 @@ BANK_HOLIDAYS_URL = "https://www.gov.uk/bank-holidays.json"
 UK = "uk"
 
 
-class BankHolidaysProvider(SessionProvider):
+class BankHolidaysProvider(SingleAnswerProvider[StoredBankHolidays]):
     """gov.uk's bank holidays (keyless), every division's, for every screen."""
 
     id = "bank-holidays"
@@ -45,13 +45,10 @@ class BankHolidaysProvider(SessionProvider):
         """Write to `v1:notices:bank-holidays`."""
         return keys.BANK_HOLIDAYS
 
-    async def fetch(self, ids: list[str]) -> dict[str, StoredBankHolidays]:
-        """Fetch gov.uk's file, if `ids` has UK. Raises if gov.uk can't be reached or read, keeping the stored one."""
-        if UK not in ids:
-            return {}
-        return {UK: await asyncio.to_thread(self._fetch_blocking)}
+    def _wants_answer(self, item_id: str) -> bool:
+        return item_id in self.fixed_ids
 
-    def _fetch_blocking(self) -> StoredBankHolidays:
+    def _fetch_answer(self) -> StoredBankHolidays:
         fetched_at = self.now()
         response = self.session.get(BANK_HOLIDAYS_URL, timeout=DEFAULT_TIMEOUT)
         response.raise_for_status()

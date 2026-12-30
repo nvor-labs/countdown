@@ -24,6 +24,7 @@ from pydantic import ValidationError
 from redis.exceptions import RedisError
 
 from countdown_providers.base import SessionProvider, utc_now
+from countdown_providers.departures import StopLookupMixin
 from countdown_providers.tfl_timetable.schedule import LONDON, next_departures
 from countdown_shared.core.log_format import error_reason
 from countdown_shared.store import keys
@@ -39,9 +40,9 @@ if TYPE_CHECKING:
     from countdown_shared.tfl.models import MetroStopPoint, SingleStopPoint
     from countdown_shared.tfl.tfl_client import TflSource
 
-    type TflStop = SingleStopPoint | MetroStopPoint
-
 logger = logging.getLogger(__name__)
+
+type TflStop = SingleStopPoint | MetroStopPoint
 
 DIRECTIONS = ("inbound", "outbound")
 # Statuses under which a line won't run its timetable. Not a part closure or part suspension: which stations those
@@ -79,13 +80,14 @@ class BankHolidayReader:
         return {event.date: event.title for event in division.events} if division else {}
 
 
-class TflTimetableProvider(SessionProvider):
+class TflTimetableProvider(StopLookupMixin[TflStop], SessionProvider):
     """Each TfL stop's next timetabled departures, from its lines' timetables, fetched once a day."""
 
     id = "tfl-timetable"
     name = keys.TFL
     ttl_s = keys.TIMETABLE_TTL_S
     interval_s = 15 * 60
+    unknown_stop = "TfL stop %s isn't a bus stop or Tube station"
 
     def __init__(
         self,
@@ -97,8 +99,7 @@ class TflTimetableProvider(SessionProvider):
         super().__init__(source.session, now)
         self.source = source
         self.holiday_reader = holidays
-        # NaPTAN id -> the stop TfL resolved it to (its lines).
-        self.stops: dict[str, TflStop] = {}
+        self.stops = {}
         # (stop id, line id, direction) -> the London day it was fetched on, and TfL's answer.
         self.timetables: dict[tuple[str, str, str], tuple[date, TimetableResponse]] = {}
         # NaPTAN id -> when it was last asked for: one not asked for in FORGET_AFTER is no longer subscribed.
@@ -116,16 +117,13 @@ class TflTimetableProvider(SessionProvider):
     def _fetch_blocking(self, ids: list[str], holidays: Mapping[date, str]) -> dict[str, StoredTimetable]:
         now = self.now()
         self._forget_unasked(ids, now)
-        results: dict[str, StoredTimetable] = {}
-        for stop_id in ids:
-            try:
-                stored = self._fetch_stop(stop_id, now, holidays)
-            except Exception as e:  # noqa: BLE001 -- one bad stop mustn't lose the rest of the batch
-                logger.warning("Couldn't work out TfL stop %s's timetable: %s", stop_id, error_reason(e))
-                continue
-            if stored is not None:
-                results[stop_id] = stored
-        return results
+        return self._fetch_each(
+            ids,
+            lambda stop_id: self._fetch_stop(stop_id, now, holidays),
+            lambda stop_id, e: logger.warning(
+                "Couldn't work out TfL stop %s's timetable: %s", stop_id, error_reason(e)
+            ),
+        )
 
     def _forget_unasked(self, ids: list[str], now: datetime) -> None:
         """Forget the stops not asked for in FORGET_AFTER. By time: a batch has only some of the cycle's stops."""
@@ -139,13 +137,9 @@ class TflTimetableProvider(SessionProvider):
         self.timetables = {key: value for key, value in self.timetables.items() if key[0] not in gone}
 
     def _fetch_stop(self, stop_id: str, now: datetime, holidays: Mapping[date, str]) -> StoredTimetable | None:
-        stop = self.stops.get(stop_id)
+        stop = self._stop(stop_id, self.source.resolve)
         if stop is None:
-            stop = self.source.resolve(stop_id)
-            if stop is None:
-                logger.warning("TfL stop %s isn't a bus stop or Tube station", stop_id)
-                return None
-            self.stops[stop_id] = stop
+            return None
         line_ids = [line.id for line in stop.lines if line.id not in self._closed(stop, now)]
         departures = [
             departure

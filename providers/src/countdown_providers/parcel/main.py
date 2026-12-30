@@ -54,9 +54,9 @@ import requests
 from countdown_api import internal
 from countdown_api import keys as api_keys
 from countdown_api import models as store_models
-from countdown_providers.base import BaseProvider
 from countdown_providers.broker import InternalApiError
 from countdown_providers.config import Settings
+from countdown_providers.devices import DeviceProvider
 from countdown_providers.parcel import client as parcel_client
 from countdown_providers.runner import serve
 from countdown_shared.core.log_format import configure_logging
@@ -66,7 +66,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     import redis
-    from pydantic import BaseModel
 
     from countdown_providers.broker import InternalClient
 
@@ -100,8 +99,6 @@ TICK_SLACK_S = 5.0
 DEFAULT_ZONE = "Europe/London"
 # Where the broker lists the devices to poll (the store contract's listParcelTargets).
 TARGETS_PATH = internal.LIST_PARCEL_TARGETS.path()
-# More than a shard will ever have: every subscribed device is one batch, so the broker is asked once a cycle.
-BATCH_SIZE = 1_000_000
 
 # Parcel's status codes (docs: api-view-deliveries) as the store contract's statuses. A code not here is "unknown".
 STATUSES = {
@@ -279,14 +276,13 @@ def wanted_from(answer: dict[str, Any]) -> list[Wanted]:
     return wanted
 
 
-class ParcelProvider(BaseProvider):
+class ParcelProvider(DeviceProvider):
     """Asks Parcel for every subscribed device's active deliveries each cycle, in the device's waking hours."""
 
     id = "parcel"
     name = api_keys.PARCEL
     ttl_s = TTL_S
     interval_s = INTERVAL_S
-    batch_size = BATCH_SIZE
 
     def __init__(
         self,
@@ -302,10 +298,7 @@ class ParcelProvider(BaseProvider):
         `store` is a synchronous client that decodes (decode_responses=True). `clock` gives the time in epoch seconds
         (a parameter for the tests).
         """
-        super().__init__()
-        self.client = client
-        self.store = store
-        self.clock = clock
+        super().__init__(client, store, clock)
         self._deliveries = deliveries
         self._carrier_names = carrier_names
         # The interval the last cycle ran in, to tell a nudge's cycle from a tick's (see _nudged).
@@ -326,17 +319,6 @@ class ParcelProvider(BaseProvider):
         """Return `v1:parcels:<device id>`, the key this provider writes for the device (itself, see the module)."""
         return keys.parcels(item_id)
 
-    async def fetch(self, ids: list[str]) -> dict[str, BaseModel]:
-        """Poll the devices among `ids` the broker lists, writing each as it's polled; return nothing to write.
-
-        Whether a config save started the cycle is told by the clock (see _nudged).
-        """
-        await asyncio.to_thread(self._fetch_blocking, ids)
-        return {}
-
-    def _fetch_blocking(self, ids: list[str]) -> int:
-        return self.run_cycle(ids, nudged=self._nudged())
-
     def _nudged(self) -> bool:
         """Whether this cycle runs in the same interval as the last: a config save's, which woke the runner early.
 
@@ -349,12 +331,14 @@ class ParcelProvider(BaseProvider):
         self._tick = tick
         return nudged
 
-    def run_cycle(self, ids: list[str], *, nudged: bool) -> int:
+    def run_cycle(self, ids: list[str], *, nudged: bool | None = None) -> int:
         """Ask Parcel for every device among `ids` that is due and write it; return how many keys were written.
 
-        `nudged`: whether a config save started the cycle, rather than a tick. Raises RedisError if the store can't be
-        read or written, which fails the cycle (the runner logs it).
+        `nudged`: whether a config save started the cycle, rather than a tick; told by the clock if not given (see
+        _nudged). Raises RedisError if the store can't be read or written, which fails the cycle (the runner logs it).
         """
+        if nudged is None:
+            nudged = self._nudged()
         try:
             targets = wanted_from(self.client.get_json(TARGETS_PATH))
         except (InternalApiError, TargetsError) as e:

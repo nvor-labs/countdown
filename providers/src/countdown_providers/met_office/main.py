@@ -23,12 +23,11 @@ from typing import TYPE_CHECKING
 
 from countdown_providers.base import utc_now
 from countdown_providers.config import Settings
-from countdown_providers.locations.place_notices import PlaceNoticesProvider
+from countdown_providers.locations.place_notices import UkPlaceNoticesProvider
 from countdown_providers.locations.reader import LocationReader
 from countdown_providers.runner import serve
 from countdown_shared.core.http_session import DEFAULT_TIMEOUT, retrying_session
 from countdown_shared.core.log_format import configure_logging, error_reason
-from countdown_shared.notices.location import FULL_POSTCODE
 from countdown_shared.notices.met_office_feed import region_for
 from countdown_shared.store import keys
 from countdown_shared.store.met_office import FeedItem, StoredMetOfficeWarnings
@@ -66,7 +65,7 @@ class Feed:
     items: list[FeedItem] | None
 
 
-class MetOfficeProvider(PlaceNoticesProvider[StoredMetOfficeWarnings]):
+class MetOfficeProvider(UkPlaceNoticesProvider[StoredMetOfficeWarnings]):
     """Weather warnings for the subscribed UK postcodes, from the Met Office's regional feeds (keyless)."""
 
     id = "met-office"
@@ -98,10 +97,6 @@ class MetOfficeProvider(PlaceNoticesProvider[StoredMetOfficeWarnings]):
         self.regions: dict[str, tuple[Postcode, str]] = {}
         # Region -> its feed as last fetched (or tried); at most one per region.
         self.feeds: dict[str, Feed] = {}
-
-    def covers(self, item_id: str) -> bool:
-        """Whether it's a UK postcode: the Met Office has no warnings for any other."""
-        return FULL_POSTCODE.fullmatch(item_id) is not None
 
     def output_key(self, item_id: str) -> str:
         """Write to `v1:notices:met-office:<place>`."""
