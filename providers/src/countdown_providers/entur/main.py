@@ -8,10 +8,9 @@ identified clients may make 1000 non-trip requests a minute
 
 import asyncio
 import logging
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from countdown_providers.api_calls import CallCounter
+from countdown_providers.base import BatchProvider, utc_now
 from countdown_providers.config import Settings
 from countdown_providers.runner import serve
 from countdown_shared.core.http_session import retrying_session
@@ -23,6 +22,7 @@ from countdown_shared.store.models import Departure, StopDepartures
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from datetime import datetime
 
     from countdown_shared.entur.entur_client import EnturDeparture, EnturStop
 
@@ -57,7 +57,7 @@ def to_stop_departures(stop: EnturStop, departures: list[EnturDeparture], fetche
     )
 
 
-class EnturProvider:
+class EnturProvider(BatchProvider[StopDepartures]):
     """Departures for Entur stops. Each stop is looked up once (its name and modes don't change), then only polled."""
 
     id = "entur"
@@ -66,11 +66,10 @@ class EnturProvider:
     # As the TfL provider: well inside Entur's limits (see above), and twice as often as the pool draws a screen.
     interval_s = 30
 
-    def __init__(self, source: EnturSource, now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+    def __init__(self, source: EnturSource, now: Callable[[], datetime] = utc_now) -> None:
         """Ask Entur through `source`; `now` stamps fetched_at and is when departures are asked from (for the tests)."""
+        super().__init__(source.client.session, now)
         self.source = source
-        self.calls = CallCounter()
-        self.now = now
         # NSR id -> the stop Entur resolved it to. Only grows; a stop is a few hundred bytes.
         self.stops: dict[str, EnturStop] = {}
 
@@ -78,12 +77,8 @@ class EnturProvider:
         """Write to the shared departures namespace."""
         return keys.departures(item_id)
 
-    async def fetch(self, ids: list[str]) -> dict[str, StopDepartures]:
+    def _fetch_batch(self, ids: list[str]) -> dict[str, StopDepartures]:
         """Fetch the stops' departures, leaving out (and logging) any that fail or that Entur doesn't know."""
-        # One thread for the whole batch, one stop after another: the requests session isn't shared across threads.
-        return await asyncio.to_thread(self._fetch_blocking, ids)
-
-    def _fetch_blocking(self, ids: list[str]) -> dict[str, StopDepartures]:
         results: dict[str, StopDepartures] = {}
         for stop_id in ids:
             try:
@@ -113,9 +108,7 @@ def main() -> None:
     configure_logging()
     settings = Settings.from_env()
     # countdown_shared's retrying session: retries connection errors and 502/503/504 with backoff.
-    session = retrying_session()
-    provider = EnturProvider(EnturSource(session))
-    provider.calls.watch(session)
+    provider = EnturProvider(EnturSource(retrying_session()))
     asyncio.run(serve(provider, settings))
 
 

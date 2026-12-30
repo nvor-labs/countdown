@@ -24,11 +24,12 @@ provider's.
 
 import asyncio
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
-from countdown_providers.api_calls import CallCounter
+from countdown_providers.base import utc_now
 from countdown_providers.config import Settings
+from countdown_providers.locations.place_notices import PlaceNoticesProvider
 from countdown_providers.locations.reader import LocationReader
 from countdown_providers.runner import serve
 from countdown_shared.core.http_session import DEFAULT_TIMEOUT, retrying_session
@@ -75,31 +76,26 @@ def fetch_flood_areas(session: requests.Session, latitude: float, longitude: flo
     return frozenset(area.notation for area in FloodAreasResponse.model_validate_json(response.content).items)
 
 
-class FloodsProvider:
+class FloodsProvider(PlaceNoticesProvider[StoredFloods]):
     """Flood warnings near the subscribed UK postcodes, from the Environment Agency (keyless, so no API key)."""
 
     id = "floods"
-    name = keys.POSTCODE
+    notices = "flood warnings"
     ttl_s = keys.FLOODS_TTL_S
     # The EA updates its warnings every 15 minutes; asking every 5 shows a change within 5 minutes of it.
     interval_s = 5 * 60
-    # A cycle as soon as provider-locations places a new postcode (or moves one), not at the next tick.
-    wakes_on = (keys.LOCATION_CHANGED,)
 
     def __init__(
         self,
         session: requests.Session,
         locations: LocationReader,
-        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        now: Callable[[], datetime] = utc_now,
     ) -> None:
         """Ask the EA through `session`, and the store where each postcode is through `locations`.
 
         `now` stamps fetched_at (a parameter for the tests).
         """
-        self.session = session
-        self.locations = locations
-        self.calls = CallCounter()
-        self.now = now
+        super().__init__(session, locations, now)
         # Postcode -> (when they were asked for, where it was then, and the ids of the flood areas within RADIUS_KM of
         # it). Only grows (a few hundred bytes each), like provider-locations' own.
         self.areas: dict[str, tuple[datetime, tuple[float, float], frozenset[str]]] = {}
@@ -114,17 +110,7 @@ class FloodsProvider:
         """Write to `v1:notices:floods:<place>`."""
         return keys.floods(item_id)
 
-    async def fetch(self, ids: list[str]) -> dict[str, StoredFloods]:
-        """Fetch the warnings near each UK postcode, leaving out (and logging) any that fail or that can't be placed."""
-        # Anything else (a Norwegian postcode) is another provider's.
-        postcodes = [postcode for postcode in ids if self.covers(postcode)]
-        places = await self.locations.places(postcodes, notices="flood warnings")
-        if not places:
-            return {}
-        # One thread for the whole batch, one postcode after another: the requests session isn't shared across threads.
-        return await asyncio.to_thread(self._fetch_blocking, places)
-
-    def _fetch_blocking(self, places: dict[str, Postcode]) -> dict[str, StoredFloods]:
+    def _fetch_places(self, places: dict[str, Postcode]) -> dict[str, StoredFloods]:
         fetched_at, in_force = self._in_force()
         if in_force is None:
             return {}
@@ -178,9 +164,7 @@ def main() -> None:
     # One client for the runner and the locations it reads.
     redis = settings.redis()
     # countdown_shared's retrying session: retries connection errors and 502/503/504 with backoff.
-    session = retrying_session()
-    provider = FloodsProvider(session, LocationReader(redis))
-    provider.calls.watch(session)
+    provider = FloodsProvider(retrying_session(), LocationReader(redis))
     asyncio.run(serve(provider, settings, redis=redis))
 
 

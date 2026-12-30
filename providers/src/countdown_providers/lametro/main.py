@@ -43,7 +43,7 @@ from typing import TYPE_CHECKING, Literal
 
 from google.transit import gtfs_realtime_pb2
 
-from countdown_providers.api_calls import CallCounter
+from countdown_providers.base import BatchProvider, utc_now
 from countdown_providers.config import Settings
 from countdown_providers.runner import serve
 from countdown_shared.core.http_session import DEFAULT_TIMEOUT, retrying_session
@@ -334,7 +334,7 @@ def to_stop_departures(
     )
 
 
-class LaMetroProvider:
+class LaMetroProvider(BatchProvider[StopDepartures]):
     """Departures for LA Metro rail stations and bus stops, from Swiftly's GTFS-realtime feeds (SWIFTLY_API_KEY)."""
 
     id = "lametro"
@@ -348,13 +348,11 @@ class LaMetroProvider:
         self,
         session: requests.Session,
         api_key: str | None,
-        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        now: Callable[[], datetime] = utc_now,
     ) -> None:
         """Ask Swiftly through `session` with `api_key` (none: write nothing); `now` stamps fetched_at."""
-        self.session = session
-        self.calls = CallCounter()
+        super().__init__(session, now)
         self.api_key = api_key
-        self.now = now
         self.static: dict[Kind, StaticData] = {}
         self.snapshots: dict[Kind, Snapshot] = {}
         if not api_key:
@@ -364,14 +362,11 @@ class LaMetroProvider:
         """Write to the shared departures namespace."""
         return keys.departures(item_id)
 
-    async def fetch(self, ids: list[str]) -> dict[str, StopDepartures]:
+    def _fetch_batch(self, ids: list[str]) -> dict[str, StopDepartures]:
         """Fetch the stops' departures, leaving out (and logging) those Metro doesn't know or couldn't answer for.
 
         Raises (failing the batch) if none of the feeds its stops need could be read.
         """
-        return await asyncio.to_thread(self._fetch_blocking, ids)
-
-    def _fetch_blocking(self, ids: list[str]) -> dict[str, StopDepartures]:
         if not self.api_key:
             return {}
         wanted: dict[str, tuple[Kind, str]] = {}
@@ -463,7 +458,6 @@ def main() -> None:
     configure_logging()
     # countdown_shared's retrying session: retries connection errors and 502/503/504 with backoff.
     provider = LaMetroProvider(retrying_session(), os.environ.get("SWIFTLY_API_KEY") or None)
-    provider.calls.watch(provider.session)
     asyncio.run(serve(provider, Settings.from_env()))
 
 

@@ -41,7 +41,7 @@ from typing import TYPE_CHECKING
 import requests
 
 from countdown_api import internal
-from countdown_providers.api_calls import CallCounter
+from countdown_providers.base import BaseProvider
 from countdown_providers.broker import InternalApiError
 from countdown_providers.config import Settings
 from countdown_providers.developer import ai_plans, github
@@ -55,6 +55,7 @@ if TYPE_CHECKING:
     import redis
     from pydantic import BaseModel
 
+    from countdown_providers.api_calls import CallCounter
     from countdown_providers.broker import InternalClient
 
 logger = logging.getLogger(__name__)
@@ -126,7 +127,7 @@ def stored(fetched_at: datetime, snapshot: dict) -> str:
     return json.dumps({"fetched_at": fetched_at.isoformat(), **snapshot})
 
 
-class DeveloperProvider:
+class DeveloperProvider(BaseProvider):
     """Polls every wanted device's GitHub and plans each cycle, faster while one of them shows a release."""
 
     id = "developer"
@@ -139,10 +140,10 @@ class DeveloperProvider:
 
         `store` decodes (decode_responses=True). `clock` gives the time in epoch seconds (a parameter for the tests).
         """
+        super().__init__(is_throttled=github.is_rate_limit)
         self.client = client
         self.store = store
         self.clock = clock
-        self.calls = CallCounter(is_throttled=github.is_rate_limit)
         # The devices whose last poll saw a release to show. A device whose poll fails stays as it was, so one
         # hiccup from GitHub doesn't slow the screen in the middle of a release. Kept for the process's life, as the
         # runner keeps the provider.

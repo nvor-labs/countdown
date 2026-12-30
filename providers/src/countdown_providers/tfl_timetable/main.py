@@ -16,14 +16,14 @@ Bank holidays run Sunday's timetable: England and Wales's, from what the bank ho
 
 import asyncio
 import logging
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
 from redis.exceptions import RedisError
 
-from countdown_providers.api_calls import CallCounter
+from countdown_providers.base import SessionProvider, utc_now
 from countdown_providers.tfl_timetable.schedule import LONDON, next_departures
 from countdown_shared.core.log_format import error_reason
 from countdown_shared.store import keys
@@ -79,7 +79,7 @@ class BankHolidayReader:
         return {event.date: event.title for event in division.events} if division else {}
 
 
-class TflTimetableProvider:
+class TflTimetableProvider(SessionProvider):
     """Each TfL stop's next timetabled departures, from its lines' timetables, fetched once a day."""
 
     id = "tfl-timetable"
@@ -91,13 +91,12 @@ class TflTimetableProvider:
         self,
         source: TflSource,
         holidays: BankHolidayReader,
-        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        now: Callable[[], datetime] = utc_now,
     ) -> None:
         """Ask TfL through `source`, and the store for bank holidays through `holidays`; `now` is for the tests."""
+        super().__init__(source.session, now)
         self.source = source
-        self.calls = CallCounter()
         self.holiday_reader = holidays
-        self.now = now
         # NaPTAN id -> the stop TfL resolved it to (its lines).
         self.stops: dict[str, TflStop] = {}
         # (stop id, line id, direction) -> the London day it was fetched on, and TfL's answer.

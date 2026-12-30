@@ -54,7 +54,7 @@ import requests
 from countdown_api import internal
 from countdown_api import keys as api_keys
 from countdown_api import models as store_models
-from countdown_providers.api_calls import CallCounter
+from countdown_providers.base import BaseProvider
 from countdown_providers.broker import InternalApiError
 from countdown_providers.config import Settings
 from countdown_providers.parcel import client as parcel_client
@@ -279,7 +279,7 @@ def wanted_from(answer: dict[str, Any]) -> list[Wanted]:
     return wanted
 
 
-class ParcelProvider:
+class ParcelProvider(BaseProvider):
     """Asks Parcel for every subscribed device's active deliveries each cycle, in the device's waking hours."""
 
     id = "parcel"
@@ -302,12 +302,12 @@ class ParcelProvider:
         `store` is a synchronous client that decodes (decode_responses=True). `clock` gives the time in epoch seconds
         (a parameter for the tests).
         """
+        super().__init__()
         self.client = client
         self.store = store
         self.clock = clock
         self._deliveries = deliveries
         self._carrier_names = carrier_names
-        self.calls = CallCounter()
         # The interval the last cycle ran in, to tell a nudge's cycle from a tick's (see _nudged).
         self._tick: int | None = None
         # By device id: the key last asked with (kept in memory only), when, and the screen's window then.

@@ -7,6 +7,7 @@ from unittest.mock import MagicMock
 
 import fakeredis
 import pytest
+import requests
 
 from countdown_providers.tfl_timetable.main import BankHolidayReader, TflTimetableProvider
 from countdown_providers.tfl_timetable.schedule import days_of, next_departures, schedule_for, short_name
@@ -142,7 +143,7 @@ def test_a_stations_kind_is_left_off_its_name():
 
 
 def make_provider(redis=None, statuses=()):
-    source = MagicMock(spec=TflSource)
+    source = MagicMock(spec=TflSource, session=requests.Session())
     source.resolve.side_effect = {KENNINGTON: STATION}.get
     source.timetable.side_effect = lambda line_id, stop_id, direction: (
         answer(WEEK) if direction == "inbound" else TimetableResponse.model_validate({})

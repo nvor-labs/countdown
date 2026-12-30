@@ -27,12 +27,13 @@ requests are countdown-shared's (TflSource), which are synchronous (requests), s
 import asyncio
 import logging
 import os
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from itertools import batched
 from typing import TYPE_CHECKING
 
-from countdown_providers.api_calls import CallCounter
+from countdown_providers.base import BatchProvider, SessionProvider, utc_now
 from countdown_providers.config import Settings
+from countdown_providers.locations.place_notices import PlaceNoticesProvider
 from countdown_providers.locations.reader import LocationReader
 from countdown_providers.runner import serve_all
 from countdown_providers.shortening import Shortener
@@ -70,7 +71,7 @@ LINES_LOOKUP_EVERY = timedelta(days=1)
 NETWORK_MODES = ("tube", "elizabeth-line")
 
 
-class TflLineStatusProvider:
+class TflLineStatusProvider(BatchProvider[StoredLineStatus]):
     """The status of the lines serving each TfL stop, from one request for every line the stops share."""
 
     id = "tfl-lines"
@@ -82,7 +83,7 @@ class TflLineStatusProvider:
     def __init__(
         self,
         tfl: TflSource,
-        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        now: Callable[[], datetime] = utc_now,
         shortener: Shortener | None = None,
     ) -> None:
         """Ask TfL through `tfl`; `now` stamps fetched_at and dates the stops' lines (a parameter for the tests).
@@ -90,9 +91,8 @@ class TflLineStatusProvider:
         With a `shortener`, the reasons too long for a touchscreen's row are stored with a model's short form beside
         them (`shorts`); without one, as TfL wrote them alone.
         """
+        super().__init__(tfl.session, now)
         self.tfl = tfl
-        self.calls = CallCounter()
-        self.now = now
         self.shortener = shortener
         # NaPTAN id -> when its lines were looked up, and their ids in TfL's order.
         self.stop_lines: dict[str, tuple[datetime, list[str]]] = {}
@@ -103,7 +103,7 @@ class TflLineStatusProvider:
 
     async def fetch(self, ids: list[str]) -> dict[str, StoredLineStatus]:
         """Fetch the stops' lines' statuses, leaving out (and logging) a stop whose lines couldn't be asked about."""
-        fetched = await asyncio.to_thread(self._fetch_blocking, ids)
+        fetched = await super().fetch(ids)
         await self._shorten(fetched)
         return fetched
 
@@ -122,7 +122,7 @@ class TflLineStatusProvider:
                 if reason in shorts
             ]
 
-    def _fetch_blocking(self, ids: list[str]) -> dict[str, StoredLineStatus]:
+    def _fetch_batch(self, ids: list[str]) -> dict[str, StoredLineStatus]:
         stop_lines: dict[str, list[str]] = {}
         for stop_id in ids:
             try:
@@ -187,7 +187,7 @@ def _long_reasons(lines: list[Line], now: datetime) -> list[str]:
     return list(reasons)
 
 
-class TflStationProvider:
+class TflStationProvider(BatchProvider[StoredStationDisruptions]):
     """What's wrong at each TfL stop (lifts out of order, closed entrances...), a request per stop."""
 
     id = "tfl-stations"
@@ -195,21 +195,17 @@ class TflStationProvider:
     ttl_s = keys.TFL_STATIONS_TTL_S
     interval_s = 5 * 60
 
-    def __init__(self, tfl: TflSource, now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+    def __init__(self, tfl: TflSource, now: Callable[[], datetime] = utc_now) -> None:
         """Ask TfL through `tfl`; `now` stamps fetched_at (a parameter for the tests)."""
+        super().__init__(tfl.session, now)
         self.tfl = tfl
-        self.calls = CallCounter()
-        self.now = now
 
     def output_key(self, item_id: str) -> str:
         """Write to `v1:notices:tfl-stations:<stop id>`."""
         return keys.tfl_stations(item_id)
 
-    async def fetch(self, ids: list[str]) -> dict[str, StoredStationDisruptions]:
+    def _fetch_batch(self, ids: list[str]) -> dict[str, StoredStationDisruptions]:
         """Fetch each stop's disruptions, leaving out (and logging) any that fail."""
-        return await asyncio.to_thread(self._fetch_blocking, ids)
-
-    def _fetch_blocking(self, ids: list[str]) -> dict[str, StoredStationDisruptions]:
         results: dict[str, StoredStationDisruptions] = {}
         for stop_id in ids:
             fetched_at = self.now()
@@ -222,28 +218,22 @@ class TflStationProvider:
         return results
 
 
-class TflRoadProvider:
+class TflRoadProvider(PlaceNoticesProvider[StoredRoadDisruptions]):
     """The serious and severe road disruptions near each UK postcode, from one request for all of London's."""
 
     id = "tfl-roads"
-    name = keys.POSTCODE
+    notices = "TfL road notices"
     ttl_s = keys.TFL_ROADS_TTL_S
     interval_s = 5 * 60
     batch_size = EVERY_ID
-    # A cycle as soon as provider-locations places a new postcode (or moves one), not at the next tick.
-    wakes_on = (keys.LOCATION_CHANGED,)
 
-    def __init__(
-        self, tfl: TflSource, locations: LocationReader, now: Callable[[], datetime] = lambda: datetime.now(UTC)
-    ) -> None:
+    def __init__(self, tfl: TflSource, locations: LocationReader, now: Callable[[], datetime] = utc_now) -> None:
         """Ask TfL through `tfl`, and the store where each postcode is through `locations`.
 
         `now` stamps fetched_at (a parameter for tests).
         """
+        super().__init__(tfl.session, locations, now)
         self.tfl = tfl
-        self.calls = CallCounter()
-        self.locations = locations
-        self.now = now
 
     def covers(self, item_id: str) -> bool:
         """Whether it's a UK postcode: TfL has nothing to say about any other country's roads."""
@@ -253,16 +243,7 @@ class TflRoadProvider:
         """Write to `v1:notices:tfl-roads:<place>`."""
         return keys.tfl_roads(item_id)
 
-    async def fetch(self, ids: list[str]) -> dict[str, StoredRoadDisruptions]:
-        """Fetch the disruptions near each UK postcode, leaving out (and logging) any that can't be placed."""
-        # A Norwegian postcode is left out: TfL has nothing to say about Norway's roads.
-        postcodes = [postcode for postcode in ids if self.covers(postcode)]
-        places = await self.locations.places(postcodes, notices="TfL road notices")
-        if not places:
-            return {}
-        return await asyncio.to_thread(self._fetch_blocking, places)
-
-    def _fetch_blocking(self, places: dict[str, Postcode]) -> dict[str, StoredRoadDisruptions]:
+    def _fetch_places(self, places: dict[str, Postcode]) -> dict[str, StoredRoadDisruptions]:
         fetched_at = self.now()
         try:
             disruptions = self.tfl.road_disruptions(ROAD_SEVERITIES)
@@ -279,7 +260,7 @@ class TflRoadProvider:
         }
 
 
-class TflNetworkStatusProvider:
+class TflNetworkStatusProvider(SessionProvider):
     """Every Tube line's status and the Elizabeth line's, for every London touchscreen, from one request."""
 
     id = "tfl-network"
@@ -290,11 +271,10 @@ class TflNetworkStatusProvider:
     ttl_s = keys.TFL_NETWORK_TTL_S
     interval_s = 2 * 60
 
-    def __init__(self, tfl: TflSource, now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+    def __init__(self, tfl: TflSource, now: Callable[[], datetime] = utc_now) -> None:
         """Ask TfL through `tfl`; `now` stamps fetched_at (a parameter for the tests)."""
+        super().__init__(tfl.session, now)
         self.tfl = tfl
-        self.calls = CallCounter()
-        self.now = now
 
     def output_key(self, item_id: str) -> str:  # noqa: ARG002 -- one key for its one id
         """Write to `v1:notices:tfl-network`."""
@@ -320,15 +300,12 @@ def providers(
     through `shortener`, if there is one.
     """
     # countdown_shared's retrying session: retries connection errors and 502/503/504 with backoff.
-    made = [
+    return [
         TflLineStatusProvider(TflSource(retrying_session(), app_key), shortener=shortener),
         TflStationProvider(TflSource(retrying_session(), app_key)),
         TflRoadProvider(TflSource(retrying_session(), app_key), locations),
         TflNetworkStatusProvider(TflSource(retrying_session(), app_key)),
     ]
-    for provider in made:
-        provider.calls.watch(provider.tfl.session)
-    return made
 
 
 def main() -> None:

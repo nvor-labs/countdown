@@ -41,9 +41,9 @@ from countdown_api.models import (
     StoredForecast,
     StoredMetOfficeWarnings,
 )
-from countdown_providers.api_calls import CallCounter
 from countdown_providers.background import logic
 from countdown_providers.background.logic import Context, Place
+from countdown_providers.base import BaseProvider
 from countdown_providers.config import Settings
 from countdown_providers.runner import serve
 from countdown_shared.core.log_format import configure_logging
@@ -65,7 +65,7 @@ logger = logging.getLogger(__name__)
 INTERVAL_S = 300
 
 
-class BackgroundProvider:
+class BackgroundProvider(BaseProvider):
     """Makes each place's due background, a place at a time."""
 
     id = "background"
@@ -89,11 +89,11 @@ class BackgroundProvider:
 
         `models` are those to try in order (images.configured()); with none, every picture is the curated one.
         """
+        # No session, so its counts stay at 0: it only asks a model, which isn't counted (see api_calls).
+        super().__init__()
         self.redis = redis
         self.pictures = pictures
         self.models = models
-        # Stays at 0: it only asks a model, which isn't counted (see api_calls).
-        self.calls = CallCounter()
         self.now = now
 
     def output_key(self, item_id: str) -> str:

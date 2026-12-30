@@ -54,7 +54,7 @@ from redis.exceptions import RedisError
 
 from countdown_api import internal
 from countdown_api import keys as store_keys
-from countdown_providers.api_calls import CallCounter
+from countdown_providers.base import BaseProvider
 from countdown_providers.broker import InternalApiError
 from countdown_providers.config import Settings
 from countdown_providers.music import spotify_api
@@ -304,7 +304,7 @@ def retry_after(error: Exception) -> int | None:
     return max(int(header), 1) if str(header).isdigit() else DEFAULT_BACKOFF_S
 
 
-class MusicProvider:
+class MusicProvider(BaseProvider):
     """Fetches every wanted device's music each cycle, faster while one of them is playing Spotify."""
 
     id = "music"
@@ -324,11 +324,11 @@ class MusicProvider:
 
         `clock` gives the time in epoch seconds (for the tests); `images` fetches the covers.
         """
+        super().__init__()
         self.client = client
         self.store = store
         self.clock = clock
         self.art = AlbumArt(store, images)
-        self.calls = CallCounter()
         # How many keys the last cycle wrote (not counting the covers), for its log line and the tests.
         self.written = 0
         # When each device's top lists were last fetched.

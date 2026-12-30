@@ -22,7 +22,7 @@ class Provider(Protocol):
 
     @property
     def calls(self) -> CallCounter:
-        """The counter of its calls to its API, which watches the session it makes them through."""
+        """The counter of its calls to its API, which watches the session it makes them through (base.BaseProvider)."""
         ...
 
     @property

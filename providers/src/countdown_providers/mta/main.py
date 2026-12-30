@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING, Any
 from google.transit import gtfs_realtime_pb2
 from pydantic import ValidationError
 
-from countdown_providers.api_calls import CallCounter
+from countdown_providers.base import BatchProvider, SessionProvider, utc_now
 from countdown_providers.config import Settings
 from countdown_providers.runner import serve_all
 from countdown_shared.core.http_session import DEFAULT_TIMEOUT, retrying_session
@@ -213,7 +213,7 @@ def to_stop_departures(stop_id: str, parent: str, static: StaticData, snapshot: 
     )
 
 
-class MtaSubwayProvider:
+class MtaSubwayProvider(BatchProvider[StopDepartures]):
     """Departures for New York City subway stations, from NYC Transit's GTFS-realtime feeds (keyless)."""
 
     id = "mta"
@@ -223,11 +223,9 @@ class MtaSubwayProvider:
     # The feeds are fetched once a cycle however many stations, so a few large batches cost no more than one.
     batch_size = 100
 
-    def __init__(self, session: requests.Session, now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+    def __init__(self, session: requests.Session, now: Callable[[], datetime] = utc_now) -> None:
         """Ask the MTA through `session`; `now` stamps fetched_at (a parameter for the tests)."""
-        self.session = session
-        self.calls = CallCounter()
-        self.now = now
+        super().__init__(session, now)
         self.static: StaticData | None = None
         self.snapshot: Snapshot | None = None
 
@@ -235,14 +233,11 @@ class MtaSubwayProvider:
         """Write to the shared departures namespace."""
         return keys.departures(item_id)
 
-    async def fetch(self, ids: list[str]) -> dict[str, StopDepartures]:
+    def _fetch_batch(self, ids: list[str]) -> dict[str, StopDepartures]:
         """Fetch the stations' departures, leaving out (and logging) those the MTA doesn't know or couldn't answer for.
 
         Raises (failing the batch) if the static GTFS has never been loaded or no feed could be fetched.
         """
-        return await asyncio.to_thread(self._fetch_blocking, ids)
-
-    def _fetch_blocking(self, ids: list[str]) -> dict[str, StopDepartures]:
         static = self._static()
         snapshot = self._snapshot()
         results: dict[str, StopDepartures] = {}
@@ -380,7 +375,7 @@ def to_stored_alerts(payload: dict[str, Any], fetched_at: datetime) -> StoredMta
     return StoredMtaAlerts(fetched_at=fetched_at, alerts=alerts)
 
 
-class MtaAlertsProvider:
+class MtaAlertsProvider(SessionProvider):
     """The subway's service alerts, for the whole network at once (keyless), while any station is subscribed."""
 
     id = "mta-alerts"
@@ -390,12 +385,6 @@ class MtaAlertsProvider:
     interval_s = 2 * 60
     # Every subscribed station in one batch, so the feed is fetched once a cycle.
     batch_size = 10_000
-
-    def __init__(self, session: requests.Session, now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
-        """Ask the MTA through `session`; `now` stamps fetched_at (a parameter for the tests)."""
-        self.session = session
-        self.calls = CallCounter()
-        self.now = now
 
     def output_key(self, item_id: str) -> str:  # noqa: ARG002 -- one key for the whole subway
         """Write to `v1:notices:mta-alerts`, whichever station: the one answer is for the whole subway."""
@@ -426,8 +415,6 @@ def main() -> None:
     # countdown_shared's retrying sessions: retry connection errors and 502/503/504 with backoff. One each, as the two
     # run their batches in worker threads at once, and a requests session isn't shared across threads.
     providers = [MtaSubwayProvider(retrying_session()), MtaAlertsProvider(retrying_session())]
-    for provider in providers:
-        provider.calls.watch(provider.session)
     asyncio.run(serve_all(providers, Settings.from_env()))
 
 

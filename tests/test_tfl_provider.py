@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
 import fakeredis
+import requests
 
 from countdown_providers.tfl.main import TflProvider, TimetableReader, to_stop_departures
 from countdown_shared.store import keys
@@ -66,7 +67,7 @@ def train(towards, seconds, destination_naptan_id=None, vehicle_id=None, platfor
 
 def make_provider(stops):
     """Make a provider, and its mocked source, which resolves the NaPTAN ids in `stops` (id -> stop)."""
-    source = MagicMock(spec=TflSource)
+    source = MagicMock(spec=TflSource, session=requests.Session())
     source.resolve.side_effect = stops.get
     return TflProvider(source, now=lambda: NOW), source
 
@@ -225,7 +226,7 @@ def test_a_line_tfl_predicts_keeps_only_its_predictions_and_the_others_are_merge
 
 def test_fetch_reads_the_stops_timetables_from_the_store():
     redis = fakeredis.FakeAsyncRedis(decode_responses=True)
-    source = MagicMock(spec=TflSource)
+    source = MagicMock(spec=TflSource, session=requests.Session())
     source.resolve.side_effect = {TUBE_STATION.naptan_id: TUBE_STATION, BUS_STOP.naptan_id: BUS_STOP}.get
     source.arrivals.return_value = []
     provider = TflProvider(source, TimetableReader(redis), now=lambda: NOW)

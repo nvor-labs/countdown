@@ -1,8 +1,9 @@
 """Counts a provider's calls to its API by how each ended, and says from them how the API is after a run.
 
-Each provider has a CallCounter (`calls`, see provider.Provider), and its main() has that watch the session the provider
-asks its API through. Only that one: calls to the broker's internal API, to a model or for a picture aren't about the
-API the provider is for. Watching changes nothing about a call: it returns or raises what it did.
+Each provider has a CallCounter (`calls`, see provider.Provider), which base.BaseProvider makes and has watch the
+session the provider asks its API through. A provider that doesn't have that session when it's made has `calls` watch it
+later. Only that session: calls to the broker's internal API, to a model or for a picture aren't about the API the
+provider is for. Watching changes nothing about a call: it returns or raises what it did.
 
 It's named for what it does, as the store contract's ApiCalls is what it counted (counts()).
 """
@@ -25,7 +26,8 @@ type Outcome = Literal["worked", "throttled", "refused", "server_error", "no_ans
 MAX_WAIT_S = 7 * 24 * 60 * 60
 
 
-def _too_many_requests(response: requests.Response) -> bool:
+def too_many_requests(response: requests.Response) -> bool:
+    """Whether the answer is a 429."""
     return response.status_code == HTTPStatus.TOO_MANY_REQUESTS
 
 
@@ -34,7 +36,7 @@ class CallCounter:
 
     def __init__(
         self,
-        is_throttled: Callable[[requests.Response], bool] = _too_many_requests,
+        is_throttled: Callable[[requests.Response], bool] = too_many_requests,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         """Count from `now()`. `is_throttled` says whether an answer is the API's way to say "too many"."""

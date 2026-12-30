@@ -17,13 +17,12 @@ provider's.
 
 import asyncio
 import logging
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
-from countdown_providers.api_calls import CallCounter
 from countdown_providers.config import Settings
+from countdown_providers.locations.place_notices import PlaceNoticesProvider
 from countdown_providers.locations.reader import LocationReader
 from countdown_providers.runner import serve
 from countdown_shared.core.http_session import DEFAULT_TIMEOUT, retrying_session
@@ -33,10 +32,6 @@ from countdown_shared.store import keys
 from countdown_shared.store.nws import NwsAlert, StoredNwsAlerts
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
-    import requests
-
     from countdown_shared.tfl.models import Postcode
 
 logger = logging.getLogger(__name__)
@@ -63,31 +58,14 @@ def to_alerts(payload: dict[str, Any]) -> list[NwsAlert]:
     return alerts
 
 
-class NwsProvider:
+class NwsProvider(PlaceNoticesProvider[StoredNwsAlerts]):
     """The NWS's active alerts at each subscribed US ZIP code (keyless: it only wants a User-Agent)."""
 
     id = "nws"
-    name = keys.POSTCODE
+    notices = "NWS alerts"
     ttl_s = keys.NWS_TTL_S
     # Alerts are issued minutes to hours ahead; the NWS updates its active list about every minute.
     interval_s = 5 * 60
-    # A cycle as soon as provider-locations places a new ZIP code, not at the next tick.
-    wakes_on = (keys.LOCATION_CHANGED,)
-
-    def __init__(
-        self,
-        session: requests.Session,
-        locations: LocationReader,
-        now: Callable[[], datetime] = lambda: datetime.now(UTC),
-    ) -> None:
-        """Ask the NWS through `session`, and the store where the ZIP codes are through `locations`.
-
-        `now` stamps fetched_at (a parameter for the tests).
-        """
-        self.session = session
-        self.locations = locations
-        self.calls = CallCounter()
-        self.now = now
 
     def covers(self, item_id: str) -> bool:
         """Whether it's a US ZIP code: the NWS has no alerts for any other postcode."""
@@ -97,16 +75,7 @@ class NwsProvider:
         """Write to `v1:notices:nws:<zip>`."""
         return keys.nws(item_id)
 
-    async def fetch(self, ids: list[str]) -> dict[str, StoredNwsAlerts]:
-        """Fetch the alerts at each US ZIP code, leaving out (and logging) any that can't be placed or fetched."""
-        zip_codes = [postcode for postcode in ids if self.covers(postcode)]
-        places = await self.locations.places(zip_codes, notices="NWS alerts")
-        if not places:
-            return {}
-        # One thread for the whole batch, one request after another: the requests session isn't shared across threads.
-        return await asyncio.to_thread(self._fetch_blocking, places)
-
-    def _fetch_blocking(self, places: dict[str, Postcode]) -> dict[str, StoredNwsAlerts]:
+    def _fetch_places(self, places: dict[str, Postcode]) -> dict[str, StoredNwsAlerts]:
         results: dict[str, StoredNwsAlerts] = {}
         for zip_code, place in places.items():
             fetched_at = self.now()
@@ -130,9 +99,7 @@ def main() -> None:
     # One client for the runner and the locations it reads.
     redis = settings.redis()
     # countdown_shared's retrying session: retries connection errors and 502/503/504 with backoff.
-    session = retrying_session()
-    provider = NwsProvider(session, LocationReader(redis))
-    provider.calls.watch(session)
+    provider = NwsProvider(retrying_session(), LocationReader(redis))
     asyncio.run(serve(provider, settings, redis=redis))
 
 

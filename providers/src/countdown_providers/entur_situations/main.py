@@ -23,11 +23,11 @@ than count against it.
 
 import asyncio
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 
-from countdown_providers.api_calls import CallCounter
+from countdown_providers.base import BatchProvider, utc_now
 from countdown_providers.config import Settings
 from countdown_providers.runner import serve
 from countdown_shared.core.http_session import retrying_session
@@ -52,7 +52,7 @@ def _over_quota(error: Exception) -> bool:
     return getattr(response, "status_code", None) == HTTPStatus.TOO_MANY_REQUESTS
 
 
-class EnturSituationsProvider:
+class EnturSituationsProvider(BatchProvider[StoredSituations]):
     """The situations at Entur stops, and on the lines leaving them, as Entur answers for each."""
 
     id = "entur-situations"
@@ -62,11 +62,10 @@ class EnturSituationsProvider:
     # A disruption is rarely news to the minute.
     interval_s = 5 * 60
 
-    def __init__(self, client: EnturClient, now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+    def __init__(self, client: EnturClient, now: Callable[[], datetime] = utc_now) -> None:
         """Ask Entur through `client`; `now` stamps fetched_at (a parameter for the tests)."""
+        super().__init__(client.session, now)
         self.client = client
-        self.calls = CallCounter()
-        self.now = now
         # Until when Entur's quota is used up, after a 429; None while it isn't.
         self.quota_wait_until: datetime | None = None
 
@@ -74,15 +73,11 @@ class EnturSituationsProvider:
         """Write to `v1:notices:entur:<stop id>`."""
         return keys.entur_situations(item_id)
 
-    async def fetch(self, ids: list[str]) -> dict[str, StoredSituations]:
+    def _fetch_batch(self, ids: list[str]) -> dict[str, StoredSituations]:
         """Fetch each stop's situations, leaving out (and logging) any whose query fails.
 
         A stop Entur doesn't know is kept, as Entur answered it, so the renderer can tell it from a missing key.
         """
-        # One thread for the whole batch, one stop after another: the requests session isn't shared across threads.
-        return await asyncio.to_thread(self._fetch_blocking, ids)
-
-    def _fetch_blocking(self, ids: list[str]) -> dict[str, StoredSituations]:
         results: dict[str, StoredSituations] = {}
         for asked, stop_id in enumerate(ids):
             fetched_at = self.now()
@@ -109,9 +104,7 @@ def main() -> None:
     configure_logging()
     settings = Settings.from_env()
     # countdown_shared's retrying session: retries connection errors and 502/503/504 with backoff (never a 429).
-    session = retrying_session()
-    provider = EnturSituationsProvider(EnturClient(session))
-    provider.calls.watch(session)
+    provider = EnturSituationsProvider(EnturClient(retrying_session()))
     asyncio.run(serve(provider, settings))
 
 

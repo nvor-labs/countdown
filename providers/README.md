@@ -296,11 +296,15 @@ fetches it. Changing `SHARD_COUNT` moves most ids, which is harmless.
 1. Add its stored model to `countdown_shared/store/models.py` (subclass `Stored`, which carries `fetched_at`) and, if it's
    new, its key builder to `keys.py`.
 2. Add `countdown_providers/<name>/main.py` with a class matching the `Provider` protocol (`provider.py`): `id` (its
-   own), `calls` (a `CallCounter`, which its `main()` has watch its session), `name` (the `v1:sub:<name>` set it reads),
-   `ttl_s`, `interval_s`, `output_key(id)` and `async fetch(ids)`. `fetch` returns a model per id it fetched and
-   leaves out (and logs) the rest rather than raising. If its ids say where a screen is, log failures with `log_format.error_reason(e)`, not `e`, and read postcodes' places with `LocationReader` (and
-   `wakes_on = (keys.LOCATION_CHANGED,)`) rather than look them up. One that fetches the same thing for every screen
-   sets `fixed_ids` instead (`bank_holidays/main.py`).
+   own), `calls`, `name` (the `v1:sub:<name>` set it reads), `ttl_s`, `interval_s`, `output_key(id)` and
+   `async fetch(ids)`. Inherit what fits from `base.py`: `BaseProvider` makes `calls`, the counter of the calls through
+   the session it's given (or has its `calls.watch(session)` called once there is one); `SessionProvider` also keeps the
+   session and the clock; and `BatchProvider` has the `fetch`, which runs your `_fetch_batch(ids)` in a worker thread.
+   `fetch` returns a model per id it fetched and leaves out (and logs) the rest rather than raising. If its ids say
+   where a screen is, log failures with `log_format.error_reason(e)`, not `e`. One for notices about a postcode inherits
+   `PlaceNoticesProvider` (`locations/place_notices.py`), which reads the postcodes' places with `LocationReader` rather
+   than look them up. One that fetches the same thing for every screen sets `fixed_ids` instead
+   (`bank_holidays/main.py`).
 3. Give it a `main()` that calls `asyncio.run(serve(provider, Settings.from_env()))`, and add it to
    `[project.scripts]` in `pyproject.toml` as `countdown-provider-<name>`.
 4. Add the script to `UNDEPLOYED` in `dev/smoke_cluster.py`: the image's smoke test then runs it without a Deployment.

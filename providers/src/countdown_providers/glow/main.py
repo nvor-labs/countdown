@@ -35,7 +35,7 @@ from pydantic import field_serializer
 
 from countdown_api import internal
 from countdown_api.models import StoredEnergy
-from countdown_providers.api_calls import CallCounter
+from countdown_providers.base import BaseProvider
 from countdown_providers.broker import InternalApiError
 from countdown_providers.config import Settings
 from countdown_providers.glow.glowmarkt import (
@@ -128,7 +128,7 @@ def stored_value(account: Account, glow: GlowmarktAccount, now: datetime) -> Sto
     )
 
 
-class GlowProvider:
+class GlowProvider(BaseProvider):
     """Every subscribed Glow device's electricity readings, from Glowmarkt, with the accounts the broker has."""
 
     id = "glow"
@@ -151,10 +151,10 @@ class GlowProvider:
 
         `now` dates the data and tells a tick from a nudge, and `new_account` signs in to Glowmarkt (for the tests).
         """
+        super().__init__()
         self.client = client
         self.now = now
         self.new_account = new_account
-        self.calls = CallCounter()
         # Kept between cycles, so a token is reused until Glowmarkt refuses it. By device id.
         self._glow: dict[str, GlowmarktAccount] = {}
         # The accounts written since the last tick, which a nudged cycle needn't fetch again, and that tick's number.
