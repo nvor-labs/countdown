@@ -101,13 +101,7 @@ class FederatedTokenProvider:
         if self._audience:
             form["resource"] = self._audience
         try:
-            response = self._session.post(
-                self._token_url,
-                data=form,
-                timeout=TIMEOUT_S,
-                # The ServiceAccount token would go with it; the token endpoint never redirects.
-                allow_redirects=False,
-            )
+            response = self._send(form)
         except requests.RequestException as e:
             # Its text has the URL.
             msg = f"OAuth token: the request failed ({type(e).__name__})"
@@ -127,6 +121,28 @@ class FederatedTokenProvider:
         expires_in = answer.get("expires_in")
         # One that doesn't say how long it lasts is used for this call and not kept.
         return access_token, expires_in if isinstance(expires_in, (int, float)) else 0
+
+    def _send(self, form: dict[str, str]) -> requests.Response:
+        """Post the form to Pocket ID, and once more if the connection fails.
+
+        A timeout isn't tried again: the threads that wait for the token would wait for as long once more.
+        """
+        try:
+            return self._post(form)
+        except requests.Timeout:
+            raise
+        except requests.ConnectionError:
+            pass
+        return self._post(form)
+
+    def _post(self, form: dict[str, str]) -> requests.Response:
+        return self._session.post(
+            self._token_url,
+            data=form,
+            timeout=TIMEOUT_S,
+            # The ServiceAccount token would go with it; the token endpoint never redirects.
+            allow_redirects=False,
+        )
 
     def _read_sa_token(self) -> str:
         """Read the ServiceAccount token as it is now: the kubelet replaces the file before the token in it expires."""

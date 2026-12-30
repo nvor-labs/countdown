@@ -152,7 +152,8 @@ def test_none_is_turned_off(workloads):
 def test_only_the_broker_providers_get_the_internal_api_and_its_token(workloads):
     assert {name for name, workload in workloads.items() if "internal" in secrets(workload)} == BROKER_WORKLOADS
     for name in BROKER_WORKLOADS:
-        assert secrets(workloads[name]) == {"redis", "internal"}, name
+        # Mosquitto's is for telling Devi how the provider is, as every provider does.
+        assert secrets(workloads[name]) == {"redis", "internal", "mosquitto"}, name
     for name, workload in workloads.items():
         expected = "http://countdown-server:5001" if name in BROKER_WORKLOADS else None
         assert variables(workload).get("BROKER_INTERNAL_URL") == expected, name
