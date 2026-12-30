@@ -722,7 +722,8 @@ def test_a_failing_call_logs_nothing_secret_even_with_its_traceback(production_l
 def test_falling_back_logs_nothing_secret(production_logging, caplog, oauth_client):
     # Pocket ID refuses, can't be reached, then gives two tokens that the broker refuses.
     responses.post(TOKEN_URL, status=400, json={"error": "invalid_client", "error_description": BODY_SECRET})
-    responses.post(TOKEN_URL, body=requests.ConnectionError(f"couldn't send client_assertion={SA_TOKEN}"))
+    for _ in range(2):  # a failed connection is tried once more
+        responses.post(TOKEN_URL, body=requests.ConnectionError(f"couldn't send client_assertion={SA_TOKEN}"))
     pocket_id_gives(OAUTH_TOKEN, NEXT_OAUTH_TOKEN)
     broker_answers("get_json", OK, OK, {"status": 401, "json": {"error": "unauthorized", "detail": BODY_SECRET}})
 

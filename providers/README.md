@@ -259,7 +259,8 @@ from its environment's Pocket ID and calls the broker with that (`countdown_prov
 **When the shared token is used anyway.** A provider with both calls with the token from Pocket ID, and makes a call
 with `INTERNAL_API_TOKEN` in two cases only:
 
-- Pocket ID gave it no token: it couldn't be reached, it refused, or the ServiceAccount token couldn't be read.
+- Pocket ID gave it no token: it couldn't be reached (a connection that fails is tried once more, a timeout isn't),
+  it refused, or the ServiceAccount token couldn't be read.
 - The broker answered 401 to the token, and 401 again to a new one. A broker that doesn't take these tokens yet answers
   so, which is why the settings can reach the providers before the broker has its own.
 

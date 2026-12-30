@@ -302,17 +302,31 @@ def test_a_refusal_is_a_token_error_with_the_status_and_isnt_tried_again(provide
     assert len(responses.calls) == 1
 
 
+@responses.activate
+def test_a_connection_that_fails_is_tried_once_more(provider):
+    responses.post(TOKEN_URL, body=requests.ConnectionError("reset"))
+    pocket_id_gives()
+    assert provider.get_token() == ACCESS_TOKEN
+    first, second = responses.calls
+    assert form(first) == form(second)
+
+
 @pytest.mark.parametrize(
-    "error",
-    [requests.ConnectionError("refused"), requests.ConnectTimeout("timed out"), requests.ReadTimeout("timed out")],
+    ("error", "tries"),
+    [
+        (requests.ConnectionError("refused"), 2),
+        # Each has taken seconds already, with other threads waiting for the token.
+        (requests.ConnectTimeout("timed out"), 1),
+        (requests.ReadTimeout("timed out"), 1),
+    ],
 )
 @responses.activate
-def test_an_unreachable_pocket_id_is_a_token_error_and_isnt_tried_again(provider, error):
+def test_an_unreachable_pocket_id_is_a_token_error(provider, error, tries):
     responses.post(TOKEN_URL, body=error)
     with pytest.raises(TokenError) as raised:
         provider.get_token()
     assert str(raised.value) == f"OAuth token: the request failed ({type(error).__name__})"
-    assert len(responses.calls) == 1
+    assert len(responses.calls) == tries
 
 
 @pytest.mark.parametrize(
@@ -368,7 +382,8 @@ def test_nothing_raised_or_logged_has_a_token_or_what_pocket_id_answered(provide
     caplog.set_level(logging.DEBUG)
     pocket_id_gives()
     responses.post(TOKEN_URL, status=400, json={"error": "invalid_client", "error_description": BODY_SECRET})
-    responses.post(TOKEN_URL, body=requests.ConnectionError(f"couldn't send client_assertion={SA_TOKEN}"))
+    for _ in range(2):  # a failed connection is tried once more
+        responses.post(TOKEN_URL, body=requests.ConnectionError(f"couldn't send client_assertion={SA_TOKEN}"))
     responses.post(TOKEN_URL, body=requests.ReadTimeout(f"read timed out after client_assertion={SA_TOKEN}"))
     responses.post(TOKEN_URL, json={"token": ACCESS_TOKEN, "note": BODY_SECRET})
 
