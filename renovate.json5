@@ -5,8 +5,8 @@
   // `chore(deps): update dependencies`, for every manager's updates, major ones included. Security fixes (from the
   // repository's Dependabot alerts) come as their own PRs, at any time.
   //
-  // This file adds only what is Countdown's own: cloning the api/ submodule, the pre-commit manager, the Redis image
-  // in tests.yml, keeping api/'s own dependencies out of Renovate's hands, and tidying the Go module providers/bikes.
+  // This file adds only what is Countdown's own: cloning the api/ submodule, the pre-commit manager, keeping api/'s
+  // own dependencies out of Renovate's hands, and tidying the Go module providers/bikes.
   extends: ["github>nvorkinn/.github#v1.14.0"],
   // api/ is a workspace member, so `uv lock` (which refreshes uv.lock with each update) fails without it checked out.
   cloneSubmodules: true,
@@ -15,16 +15,6 @@
   "pre-commit": {
     enabled: true,
   },
-  customManagers: [
-    {
-      // REDIS_IMAGE in tests.yml, which no manager reads: the Redis the tests run against.
-      customType: "regex",
-      managerFilePatterns: ["/^\\.github/workflows/tests\\.yml$/"],
-      matchStrings: ["REDIS_IMAGE: docker\\.io/library/redis:(?<currentValue>\\S+)"],
-      depNameTemplate: "redis",
-      datasourceTemplate: "docker",
-    },
-  ],
   packageRules: [
     {
       // The countdown-api submodule, cloned (cloneSubmodules) only so uv can lock the workspace: bump-countdown-api.yml
