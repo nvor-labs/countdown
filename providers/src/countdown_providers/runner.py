@@ -9,8 +9,8 @@ provider.Provider).
 After each cycle a provider says how it is (state.py), if it's been given a publisher: how long the cycle took, how many
 subscriptions it has and how its API is.
 
-Nothing in a cycle crashes the process: a failed batch is logged and skipped (its keys just expire), and an unreachable
-Redis is logged and tried again on the next tick.
+A failed batch is logged and skipped (its keys just expire), and an unreachable Redis is logged and tried again on the
+next tick. Any other error ends the process, which is then started again.
 
 What's logged never says where a screen is (the logs go to the central log store). A failure is logged by its reason
 and traceback, not its text, which for a failed request quotes the URL (a postcode's, its place's or its coordinates',

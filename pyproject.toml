@@ -32,7 +32,6 @@ dev = [
     "pyinstrument",
     "pytest",
     "pytest-cov",
-    "pytest-mock",
     # Random test order (the seed is in the header; repeat a run with `pytest --randomly-seed=N`),
     # which surfaces hidden order dependence.
     "pytest-randomly",

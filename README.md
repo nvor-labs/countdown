@@ -176,7 +176,7 @@ and the smoke test an image tagged `ci`:
 
 ```sh
 uv run dev/smoke_cluster.py countdown-providers
-REDIS_IMAGE=redis:8.12-alpine uv run dev/smoke_cluster.py countdown-renderer
+REDIS_IMAGE=redis:alpine uv run dev/smoke_cluster.py countdown-renderer
 ```
 
 - **Release** (dev, no approval): push a `v*` tag on a commit that's on `main`.

@@ -151,7 +151,7 @@ warnings are silenced by `configure_logging`.
 ## Running locally
 
 ```sh
-docker run --rm -p 127.0.0.1:6379:6379 redis:8.10-alpine
+docker run --rm -p 127.0.0.1:6379:6379 redis:alpine
 redis-cli SADD v1:sub:tfl 490000123W           # a stop to fetch
 uv run countdown-provider-tfl                   # from the repository root; set TFL_APP_KEY to avoid TfL's tighter limits
 redis-cli GET v1:departures:490000123W
