@@ -8,12 +8,12 @@ name: Promote
 # production's versions to the tag. A person merges it, and Argo CD on production's cluster then rolls it out. A
 # release never touches production; this is the only way a tag gets there. To roll back, promote an older tag.
 #
-# check (the tag is on main and was deployed) -> approve (a reviewer of approve-prod) -> deploy (the pull request).
+# check (the tag is on main and dev was moved to it) -> approve (a reviewer of approve-prod) -> deploy (the pull request).
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: The release to put in production, e.g. v1.2.3 (it must be deployed to dev already).
+        description: The release to put in production, e.g. v1.2.3 (its pull request for dev must be merged already).
         type: string
         required: true
 
@@ -33,7 +33,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      deployments: read
       actions: read # this workflow's earlier runs, for a rollback
     env:
       TAG: ${{ inputs.tag }}
@@ -51,48 +50,26 @@ jobs:
           [ "$GITHUB_REF" = refs/heads/main ] || { echo "Promote from main, not $GITHUB_REF" >&2; exit 1; }
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Not a release tag (vX.Y.Z): $TAG" >&2; exit 1; }
           git rev-parse --verify --quiet "refs/tags/$TAG" > /dev/null || { echo "No tag $TAG" >&2; exit 1; }
-          # The tag's commit (an annotated tag is an object of its own), which is what a deployment records as its sha
-          # when the run that made it started from the tag. Not GITHUB_SHA: this run is on the branch it was started from.
+          # The tag's commit (an annotated tag is an object of its own).
           sha="$(git rev-parse --verify "refs/tags/$TAG^{commit}")"
           git merge-base --is-ancestor "$sha" origin/main || { echo "$TAG ($sha) is not on main" >&2; exit 1; }
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --silent || { echo "No GitHub release $TAG" >&2; exit 1; }
 
-          # Whether one of this commit's deployments to an environment succeeded: 0 yes, 1 no, 2 the API failed.
-          deployed() {
-            local environment="$1" ids id ok
-            # -X GET, as gh would otherwise POST (create a deployment) once given fields.
-            ids="$(gh api -X GET --paginate "repos/$GITHUB_REPOSITORY/deployments" -f environment="$environment" -f sha="$sha" --jq '.[].id')" || return 2
-            for id in $ids; do
-              # Newest status first. A success turns inactive once a later deployment to the environment succeeds, so
-              # that counts as one too; a deployment still queued, in progress or failed does not.
-              ok="$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" \
-                --jq '[.[].state] | (index("success") != null) and (.[0] == "success" or .[0] == "inactive")')" || return 2
-              [ "$ok" = true ] && return 0
-            done
-            return 1
-          }
-
-          # dev is the gate. dev-qa is its old name, which the releases before the rename were deployed to.
-          found=''
-          for environment in dev dev-qa; do
-            rc=0
-            deployed "$environment" || rc=$?
-            case "$rc" in
-              0) found="$environment"; break ;;
-              1) ;;
-              *) echo "Could not read $environment's deployments" >&2; exit 1 ;;
-            esac
-          done
-          # A rollback to a tag that was in production. Not prod's deployments: this workflow runs on main's head, so
+          # Dev's pull request in nvor-labs/cluster for this tag, by the title bump.yml gives it. It has to be merged: the
+          # release's own deployment only says that it was opened, and a newer release may have taken it over since.
+          found="$(gh api --paginate "repos/nvor-labs/cluster/pulls?state=closed&head=nvor-labs:bump/countdown&per_page=100" \
+            --jq '.[] | select(.merged_at and .title == "Move countdown to " + env.TAG) | .html_url')" \
+            || { echo "Could not read nvor-labs/cluster's pull requests" >&2; exit 1; }
+          # A rollback to a tag that was in production. Its deployments don't tell: this workflow runs on main's head, so
           # they are recorded on that commit rather than the tag's.
           if [ -z "$found" ]; then
             runs="$(gh api -X GET --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/promote.yml/runs" -f status=success \
               --jq '.workflow_runs[] | select(.display_title == "Promote " + env.TAG) | .id')" \
               || { echo "Could not read this workflow's runs" >&2; exit 1; }
-            if [ -n "$runs" ]; then found="prod (run $(head -1 <<< "$runs"))"; fi
+            if [ -n "$runs" ]; then found="an earlier promotion (run $(head -1 <<< "$runs"))"; fi
           fi
-          [ -n "$found" ] || { echo "$TAG ($sha) has no successful dev deployment and was never promoted" >&2; exit 1; }
-          echo "$TAG ($sha) is on main and was deployed to $found"
+          [ -n "$found" ] || { echo "$TAG ($sha) was never merged for dev in nvor-labs/cluster, nor promoted before" >&2; exit 1; }
+          echo "$TAG ($sha) is on main and was deployed: $found"
 
   # The one manual gate: the reviewers of approve-prod (Settings > Environments).
   approve:

@@ -16,11 +16,6 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
-env:
-  # The Redis the tests and the render pool's smoke test run against: the one the clusters run (countdown/redis.yaml in
-  # nvor-labs/cluster). renovate.json5 bumps it.
-  REDIS_IMAGE: docker.io/library/redis:8.12-alpine
-
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -67,9 +62,12 @@ jobs:
 
       # For the render queue's and the render pool's tests against a real Redis (each starts its own; they skip without
       # it): a redis-server on the PATH that runs the Redis image on the host network, so no apt-get (whose Ubuntu mirror
-      # can be slow or unreachable). The runner image already has libfribidi0, which test_text_layout checks.
+      # can be slow or unreachable). The image is the cluster's. The runner image already has libfribidi0, which
+      # test_text_layout checks.
       - name: Install redis-server
         run: |
+          REDIS_IMAGE="$(grep -oP 'image: \Kdocker.io/library/redis:\S+' cluster/countdown/redis.yaml)"
+          test -n "$REDIS_IMAGE"
           docker pull --quiet "$REDIS_IMAGE"
           sudo tee /usr/local/bin/redis-server >/dev/null <<EOF
           #!/bin/sh
@@ -263,7 +261,11 @@ jobs:
       - name: Smoke-test the render pool
         # The workers and the ticker as the cluster runs them, with a Redis of their own. Each must start its loop, keep
         # going and stop cleanly, and the workers must draw a screen put in the pool and drop a job for one that isn't.
-        run: uv run --frozen --only-group cluster dev/smoke_cluster.py countdown-renderer
+        run: |
+          REDIS_IMAGE="$(grep -oP 'image: \Kdocker.io/library/redis:\S+' cluster/countdown/redis.yaml)"
+          test -n "$REDIS_IMAGE"
+          export REDIS_IMAGE
+          uv run --frozen --only-group cluster dev/smoke_cluster.py countdown-renderer
 
   providers-image:
     # The providers' image (providers/Dockerfile), so a broken one shows up here rather than at release
