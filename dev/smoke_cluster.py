@@ -90,9 +90,12 @@ def running_on(image: str, manifests: list[Manifest]) -> list[Manifest]:
 
 
 def stand_ins(manifests: list[Manifest]) -> dict[str, dict[str, str]]:
-    """Return each Secret's keys, all empty but Redis's password: every process must start without the others."""
+    """Return each Secret's keys, all empty but Redis's password: every process must start without the others.
+
+    One with a generated value (`dataFrom`) names no keys, and nothing here reads it.
+    """
     secrets = {
-        manifest["metadata"]["name"]: {entry["secretKey"]: "" for entry in manifest["spec"]["data"]}
+        manifest["metadata"]["name"]: {entry["secretKey"]: "" for entry in manifest["spec"].get("data", [])}
         for manifest in manifests
         if manifest["kind"] == "ExternalSecret"
     }
